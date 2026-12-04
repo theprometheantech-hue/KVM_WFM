@@ -22,6 +22,7 @@ class ApiService {
     required String assignedStationName,
     String? machineCode,
     String? address,
+    String role = 'employee',
   }) async {
     try {
       final response = await http.post(
@@ -35,6 +36,7 @@ class ApiService {
           'assignedStationName': assignedStationName,
           'machineCode': machineCode,
           'address': address,
+          'role': role,
         }),
       ).timeout(const Duration(seconds: 10));
 
@@ -380,6 +382,26 @@ class ApiService {
         final data = jsonDecode(response.body);
         if (data['success'] == true && data['faults'] != null) {
           return List<Map<String, dynamic>>.from(data['faults']);
+        }
+      }
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>?> fetchEmployeeWorkTracks({
+    required String employeeId,
+    String period = 'today',
+  }) async {
+    try {
+      final response = await http
+          .get(Uri.parse('$baseUrl/employee/daily-work?employeeId=$employeeId&period=$period'))
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data['success'] == true && data['logs'] != null) {
+          return List<Map<String, dynamic>>.from(data['logs']);
         }
       }
       return null;

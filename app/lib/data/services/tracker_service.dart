@@ -519,10 +519,11 @@ class TrackerService extends ChangeNotifier {
     required String assignedStationName,
     String? machineCode,
     String? address,
+    String role = 'employee',
   }) {
-    // Generate clean sequential EMP ID: e.g. EMP-101, EMP-102
-    final empCount = registeredEmployees.where((e) => e.employeeId.startsWith('EMP-')).length;
-    final generatedId = 'EMP-${(101 + empCount).toString()}';
+    final prefix = role == 'manager' ? 'MGR-' : (role == 'supervisor' ? 'SUP-' : 'EMP-');
+    final empCount = registeredEmployees.length;
+    final generatedId = '$prefix${(101 + empCount).toString()}';
     final generatedTempPassword = 'Kvm@${DateTime.now().year}';
 
     final newEmployee = RegisteredEmployee(

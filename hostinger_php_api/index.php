@@ -397,6 +397,10 @@ if (($uri === '/api/employee/admin-add' || $uri === '/employee/admin-add') && $m
     $assignedStationName = trim($data['assignedStationName'] ?? 'Arani Station Hub');
     $customMachineCode = trim($data['machineCode'] ?? '');
     $address = trim($data['address'] ?? '');
+    $role = strtolower(trim($data['role'] ?? 'employee'));
+    if (!in_array($role, ['employee', 'supervisor', 'manager'])) {
+        $role = 'employee';
+    }
 
     if (empty($fullName) || empty($mobileNumber)) {
         http_response_code(400);
@@ -407,12 +411,13 @@ if (($uri === '/api/employee/admin-add' || $uri === '/employee/admin-add') && $m
     try {
         $countStmt = $pdo->query("SELECT COUNT(*) AS total FROM employees WHERE role != 'admin'");
         $count = (int) $countStmt->fetch()['total'] + 101;
-        $empId = "EMP-" . $count;
+        $prefix = ($role === 'manager') ? 'MGR-' : (($role === 'supervisor') ? 'SUP-' : 'EMP-');
+        $empId = $prefix . $count;
         $tempPassword = "Kvm@" . date('Y');
         $emailVal = !empty($email) ? $email : strtolower($empId) . "@kvm.com";
 
-        $insertStmt = $pdo->prepare("INSERT INTO employees (employee_id, full_name, mobile_number, email, password, is_temporary_password, role, assigned_station_id, assigned_station_name, onboarding_status) VALUES (?, ?, ?, ?, ?, TRUE, 'employee', ?, ?, 'VERIFIED') ON DUPLICATE KEY UPDATE full_name=VALUES(full_name), assigned_station_id=VALUES(assigned_station_id), assigned_station_name=VALUES(assigned_station_name)");
-        $insertStmt->execute([$empId, $fullName, $mobileNumber, $emailVal, $tempPassword, $assignedStationId, $assignedStationName]);
+        $insertStmt = $pdo->prepare("INSERT INTO employees (employee_id, full_name, mobile_number, email, password, is_temporary_password, role, assigned_station_id, assigned_station_name, onboarding_status) VALUES (?, ?, ?, ?, ?, TRUE, ?, ?, ?, 'VERIFIED') ON DUPLICATE KEY UPDATE full_name=VALUES(full_name), role=VALUES(role), assigned_station_id=VALUES(assigned_station_id), assigned_station_name=VALUES(assigned_station_name)");
+        $insertStmt->execute([$empId, $fullName, $mobileNumber, $emailVal, $tempPassword, $role, $assignedStationId, $assignedStationName]);
 
         // Also update stations table linking the employee and updating machine code if specified
         if (!empty($customMachineCode)) {
@@ -423,9 +428,23 @@ if (($uri === '/api/employee/admin-add' || $uri === '/employee/admin-add') && $m
             $stnUpdate->execute([$assignedStationName, $fullName, $empId, $assignedStationId]);
         }
 
+        $emailSent = false;
+        if (!empty($emailVal) && filter_var($emailVal, FILTER_VALIDATE_EMAIL)) {
+            $subject = "Welcome to KVM Workforce Tracker - Your Login Credentials ($empId)";
+            $body = "Hello $fullName,\n\n"
+                  . "Your KVM Workforce Tracker account has been created.\n\n"
+                  . "Employee ID: $empId\n"
+                  . "Temporary Password: $tempPassword\n"
+                  . "Assigned Station: $assignedStationName\n\n"
+                  . "Please sign in using the KVM WFM mobile app or web portal.\n";
+            $headers = "From: KVM Workforce <noreply@e2s2.in>\r\nReply-To: noreply@e2s2.in\r\nX-Mailer: PHP/" . phpversion();
+            $emailSent = @mail($emailVal, $subject, $body, $headers);
+        }
+
         http_response_code(201);
         echo json_encode([
             'success' => true,
+            'emailSent' => $emailSent,
             'message' => "Employee $fullName successfully provisioned and assigned to $assignedStationName",
             'employee' => [
                 'employeeId' => $empId,
@@ -735,6 +754,32 @@ if (($uri === '/api/fleet/faults' || $uri === '/fleet/faults') && $method === 'G
         )");
         $stmt = $pdo->query("SELECT id, station_id AS stationId, station_name AS stationName, machine_code AS machineCode, reported_by_name AS reportedByName, reported_by_id AS reportedById, fault_type AS faultType, notes, reported_time AS timestamp, status FROM fault_reports ORDER BY id DESC LIMIT 50");
         echo json_encode(['success' => true, 'faults' => $stmt->fetchAll()]);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit();
+}
+
+// 8C. Employee Daily & Periodic Work Tracks (Today, 1M, 2M, 3M, Custom)
+// GET /api/employee/daily-work?employeeId=EMP-102&period=today|1m|2m|3m
+if ((strpos($uri, '/api/employee/daily-work') === 0 || strpos($uri, '/employee/daily-work') === 0) && $method === 'GET') {
+    $empId = trim($_GET['employeeId'] ?? '');
+    $period = strtolower(trim($_GET['period'] ?? 'today'));
+    $days = ($period === '3m') ? 90 : (($period === '2m') ? 60 : (($period === '1m') ? 30 : 1));
+    try {
+        $pdo = getDbConnection();
+        $sql = "SELECT id, station_id AS stationId, machine_code AS machineCode, employee_id AS employeeId, entry_type AS entryType, bottle_count AS bottleCount, crate_count AS crateCount, vendor_name AS vendorName, vehicle_or_driver AS details, created_at AS createdAt FROM duty_logs WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL ? DAY)";
+        $params = [$days - 1];
+        if (!empty($empId)) {
+            $sql .= " AND employee_id = ?";
+            $params[] = $empId;
+        }
+        $sql .= " ORDER BY id DESC LIMIT 200";
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $logs = $stmt->fetchAll();
+        echo json_encode(['success' => true, 'period' => $period, 'logs' => $logs]);
     } catch (PDOException $e) {
         http_response_code(500);
         echo json_encode(['error' => $e->getMessage()]);

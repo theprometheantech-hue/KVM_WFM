@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/localization/language_service.dart';
 import '../../data/models/onboarding_model.dart';
@@ -53,6 +54,7 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
     final addressCtrl = TextEditingController();
     bool showMachineEditor = false;
     bool isSaving = false;
+    String selectedRole = 'employee';
     String selectedStationId = preselectedStationId ??
         (tracker.stations.isNotEmpty ? tracker.stations.first.stationId : 'STN-001');
 
@@ -189,6 +191,26 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                           ),
+                        ),
+                        const SizedBox(height: 16),
+                        DropdownButtonFormField<String>(
+                          value: selectedRole,
+                          decoration: InputDecoration(
+                            labelText: 'HRMS Role *',
+                            prefixIcon: const Icon(Icons.badge_outlined),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                          ),
+                          items: const [
+                            DropdownMenuItem(value: 'employee', child: Text('Employee (Field Operator)')),
+                            DropdownMenuItem(value: 'supervisor', child: Text('Supervisor (Fleet Oversight)')),
+                            DropdownMenuItem(value: 'manager', child: Text('Manager (Full HRMS Control)')),
+                          ],
+                          onChanged: isSaving
+                              ? null
+                              : (val) {
+                                  if (val != null) setModalState(() => selectedRole = val);
+                                },
                         ),
                         const SizedBox(height: 16),
                         Row(
@@ -427,6 +449,7 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                                 assignedStationName: targetStationName,
                                 machineCode: targetMachineCode,
                                 address: targetAddress,
+                                role: selectedRole,
                               );
 
                               final apiRes = await ApiService.adminAddEmployee(
@@ -437,6 +460,7 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                                 assignedStationName: targetStationName,
                                 machineCode: targetMachineCode,
                                 address: targetAddress,
+                                role: selectedRole,
                               );
 
                               await tracker.syncWithCloud();
@@ -1011,8 +1035,41 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
             ),
             const SizedBox(height: 10),
             const Text(
-              'Hand over these credentials to the employee. They can log in immediately and set their password.',
+              'Send these credentials directly to the employee:',
               style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.chat, size: 16, color: Colors.green),
+                    label: const Text('WhatsApp', style: TextStyle(fontSize: 12, color: Colors.green)),
+                    onPressed: () async {
+                      final msg = Uri.encodeComponent(
+                        'Welcome to KVM WFM, ${emp.fullName}!\nEmployee ID: ${emp.employeeId}\nTemp Password: ${emp.password}\nStation: ${emp.assignedStationName}',
+                      );
+                      final phone = emp.mobileNumber.replaceAll(RegExp(r'[^0-9]'), '');
+                      final url = Uri.parse('https://wa.me/${phone.length == 10 ? '91$phone' : phone}?text=$msg');
+                      await launchUrl(url, mode: LaunchMode.externalApplication);
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.sms_outlined, size: 16, color: Colors.blue),
+                    label: const Text('SMS', style: TextStyle(fontSize: 12, color: Colors.blue)),
+                    onPressed: () async {
+                      final msg = Uri.encodeComponent(
+                        'KVM WFM Login - ID: ${emp.employeeId}, Pass: ${emp.password}, Station: ${emp.assignedStationName}',
+                      );
+                      final url = Uri.parse('sms:${emp.mobileNumber}?body=$msg');
+                      await launchUrl(url);
+                    },
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -1660,6 +1717,16 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                                   ],
                                 ),
                               ),
+                              const SizedBox(height: 8),
+                              SizedBox(
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                                  icon: const Icon(Icons.timeline, size: 15),
+                                  label: const Text('View Work Report (Daily / 1M / 2M / 3M)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                  onPressed: () => _showEmployeeWorkTracksModal(stn),
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -1671,6 +1738,129 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
           ),
         );
       },
+    );
+  }
+
+  void _showEmployeeWorkTracksModal(StationDutyLog stn) {
+    String selectedPeriod = 'today';
+    List<Map<String, dynamic>>? logs;
+    bool isLoading = true;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          if (isLoading && logs == null) {
+            ApiService.fetchEmployeeWorkTracks(employeeId: stn.employeeId, period: selectedPeriod).then((res) {
+              if (ctx.mounted) {
+                setModalState(() {
+                  logs = res ?? [];
+                  isLoading = false;
+                });
+              }
+            });
+          }
+          final currentLogs = logs ?? [];
+          final totalBottles = currentLogs.fold<int>(0, (sum, l) => sum + (int.tryParse('${l['bottleCount'] ?? 0}') ?? 0));
+          final totalCrates = currentLogs.fold<int>(0, (sum, l) => sum + (int.tryParse('${l['crateCount'] ?? 0}') ?? 0));
+
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            title: Row(
+              children: [
+                const Icon(Icons.timeline, color: AppColors.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text('${stn.employeeName} (${stn.employeeId})', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis),
+                ),
+                IconButton(icon: const Icon(Icons.close, size: 20), onPressed: () => Navigator.pop(ctx)),
+              ],
+            ),
+            content: SizedBox(
+              width: 440,
+              height: 400,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final p in [('today', 'Today'), ('1m', '1 Month'), ('2m', '2 Months'), ('3m', '3 Months')])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              label: Text(p.$2, style: const TextStyle(fontSize: 11)),
+                              selected: selectedPeriod == p.$1,
+                              onSelected: (_) {
+                                setModalState(() {
+                                  selectedPeriod = p.$1;
+                                  isLoading = true;
+                                  logs = null;
+                                });
+                              },
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: Colors.blue.shade50, borderRadius: BorderRadius.circular(8)),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        Text('Entries: ${currentLogs.length}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                        Text('Bottles: $totalBottles', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.primary)),
+                        Text('Crates: $totalCrates', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.teal)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: isLoading
+                        ? const Center(child: CircularProgressIndicator())
+                        : currentLogs.isEmpty
+                            ? const Center(child: Text('No work logs found for this period.', style: TextStyle(color: AppColors.textSecondary)))
+                            : ListView.separated(
+                                itemCount: currentLogs.length,
+                                separatorBuilder: (_, __) => const SizedBox(height: 6),
+                                itemBuilder: (_, i) {
+                                  final l = currentLogs[i];
+                                  return Container(
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: Colors.grey.shade50,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: Colors.grey.shade200),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Text('${l['entryType'] ?? 'UPDATE'}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.primary)),
+                                            Text('${l['createdAt'] ?? ''}', style: const TextStyle(fontSize: 10, color: AppColors.textSecondary)),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text('Station: ${l['machineCode'] ?? ''} • Bottles: ${l['bottleCount'] ?? 0} • Crates: ${l['crateCount'] ?? 0}', style: const TextStyle(fontSize: 11)),
+                                        if ((l['details'] ?? '').toString().isNotEmpty)
+                                          Text('${l['details']}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 

@@ -750,7 +750,13 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                                       children: [
                                         Row(
                                           children: [
-                                            Text(emp.fullName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                            Flexible(
+                                              child: Text(
+                                                emp.fullName,
+                                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
                                             const SizedBox(width: 8),
                                             Container(
                                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -771,46 +777,57 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                                         ),
                                         const SizedBox(height: 4),
                                         Text(
-                                          'ID: ${emp.employeeId} | Mobile: ${emp.mobileNumber}',
+                                          'ID: ${emp.employeeId}  •  ${emp.mobileNumber}',
                                           style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                                         ),
                                         if (emp.email.isNotEmpty)
                                           Text(
-                                            'Email: ${emp.email}',
+                                            emp.email,
                                             style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                                            overflow: TextOverflow.ellipsis,
                                           ),
-                                      ],
-                                    ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                    decoration: BoxDecoration(
-                                      color: Colors.blue.shade50,
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(color: Colors.blue.shade200),
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.end,
-                                      children: [
-                                        const Text('Assigned Station', style: TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.w600)),
-                                        Text(stationName, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary)),
                                       ],
                                     ),
                                   ),
                                 ],
                               ),
+                              const SizedBox(height: 10),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: Colors.blue.shade50,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: Colors.blue.shade200),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.location_on, size: 14, color: AppColors.primary),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        'Station: $stationName',
+                                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                               const Divider(height: 20),
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Row(
+                                  Wrap(
+                                    crossAxisAlignment: WrapCrossAlignment.center,
+                                    spacing: 6,
+                                    runSpacing: 4,
                                     children: [
                                       const Text('Login Password: ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                                       SelectableText(
                                         emp.password,
                                         style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.blueAccent),
                                       ),
-                                      const SizedBox(width: 6),
                                       if (emp.isTemporaryPassword)
                                         Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
