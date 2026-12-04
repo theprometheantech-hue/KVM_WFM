@@ -328,5 +328,64 @@ class ApiService {
       return null;
     }
   }
+
+  static Future<bool> reportMachineFault({
+    required String stationId,
+    required String stationName,
+    required String machineCode,
+    required String reportedByName,
+    required String reportedById,
+    required String faultType,
+    required String notes,
+    required String timestamp,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/fleet/report-fault'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'stationId': stationId,
+          'stationName': stationName,
+          'machineCode': machineCode,
+          'reportedByName': reportedByName,
+          'reportedById': reportedById,
+          'faultType': faultType,
+          'notes': notes,
+          'timestamp': timestamp,
+        }),
+      ).timeout(const Duration(seconds: 10));
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  static Future<bool> resolveMachineFault(String stationId) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/fleet/resolve-fault'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'stationId': stationId}),
+      ).timeout(const Duration(seconds: 10));
+      return response.statusCode == 200;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>?> fetchFaults() async {
+    try {
+      final response = await http.get(Uri.parse('$baseUrl/fleet/faults')).timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data['success'] == true && data['faults'] != null) {
+          return List<Map<String, dynamic>>.from(data['faults']);
+        }
+      }
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
 }
 

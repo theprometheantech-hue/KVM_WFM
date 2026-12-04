@@ -32,6 +32,17 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
   final _truckDriverMobileCtrl = TextEditingController();
   String _selectedTruckVendor = 'EcoRecycle Solutions Ltd.';
 
+  // Machine Fault Controllers
+  final _faultNotesCtrl = TextEditingController();
+  String _selectedFaultType = 'Sensor Jam';
+  final List<String> _faultOptions = [
+    'Sensor Jam',
+    'Bin Full / Stuck',
+    'Cash Dispenser Error',
+    'Power / Display Issue',
+    'Other',
+  ];
+
   final List<String> _vendorOptions = [
     'EcoRecycle Solutions Ltd.',
     'Distributor Bottle Reclamation Hub',
@@ -781,6 +792,120 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
                       icon: const Icon(Icons.check_circle_outline),
                       label: const Text('Confirm Truck Loading & Issue Gate Pass'),
                       onPressed: _submitTruckLoading,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+
+            // SECTION 4B: MACHINE FAULT / ISSUE REPORT
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: (tracker.activeStation.faultStatus == 'FAULT' ? Colors.red : Colors.teal).withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(
+                            tracker.activeStation.faultStatus == 'FAULT' ? Icons.warning_amber_rounded : Icons.build_circle_outlined,
+                            color: tracker.activeStation.faultStatus == 'FAULT' ? Colors.red : Colors.teal,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '4. Machine Fault / Issue Report',
+                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              Text(
+                                'Report vending machine errors to Admin immediately',
+                                style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: (tracker.activeStation.faultStatus == 'FAULT' ? Colors.red : AppColors.success).withOpacity(0.12),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            tracker.activeStation.faultStatus == 'FAULT' ? 'FAULT REPORTED' : 'OPERATIONAL',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: tracker.activeStation.faultStatus == 'FAULT' ? Colors.red : AppColors.success,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      value: _selectedFaultType,
+                      decoration: const InputDecoration(labelText: 'Fault / Issue Type'),
+                      items: _faultOptions.map((f) => DropdownMenuItem(value: f, child: Text(f, style: const TextStyle(fontSize: 13)))).toList(),
+                      onChanged: (v) {
+                        if (v != null) setState(() => _selectedFaultType = v);
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _faultNotesCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Fault Details / Notes (Optional)',
+                        hintText: 'e.g. Bottle sensor not detecting PET bottles',
+                        prefixIcon: Icon(Icons.note_alt_outlined, size: 18),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade700),
+                            icon: const Icon(Icons.report_problem_outlined, size: 18),
+                            label: const Text('Report Machine Fault'),
+                            onPressed: () {
+                              tracker.reportMachineFault(
+                                stationId: tracker.activeStation.stationId,
+                                faultType: _selectedFaultType,
+                                notes: _faultNotesCtrl.text,
+                              );
+                              _faultNotesCtrl.clear();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text('Fault reported to Admin: $_selectedFaultType'), backgroundColor: Colors.red.shade700),
+                              );
+                            },
+                          ),
+                        ),
+                        if (tracker.activeStation.faultStatus == 'FAULT') ...[
+                          const SizedBox(width: 10),
+                          OutlinedButton(
+                            onPressed: () {
+                              tracker.resolveMachineFault(tracker.activeStation.stationId);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Machine marked Operational'), backgroundColor: AppColors.success),
+                              );
+                            },
+                            child: const Text('Mark Fixed'),
+                          ),
+                        ],
+                      ],
                     ),
                   ],
                 ),

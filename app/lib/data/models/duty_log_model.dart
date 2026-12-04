@@ -15,6 +15,9 @@ class StationDutyLog {
   final int todayBottlesPacked;
   final int todayCratesPacked;
   final String lastUpdatedTime;
+  final String faultStatus; // 'OPERATIONAL' or 'FAULT'
+  final String? faultType;
+  final String? faultNotes;
 
   StationDutyLog({
     required this.stationId,
@@ -33,6 +36,9 @@ class StationDutyLog {
     required this.todayBottlesPacked,
     required this.todayCratesPacked,
     required this.lastUpdatedTime,
+    this.faultStatus = 'OPERATIONAL',
+    this.faultType,
+    this.faultNotes,
   });
 
   StationDutyLog copyWith({
@@ -51,6 +57,9 @@ class StationDutyLog {
     int? todayBottlesPacked,
     int? todayCratesPacked,
     String? lastUpdatedTime,
+    String? faultStatus,
+    String? faultType,
+    String? faultNotes,
   }) {
     return StationDutyLog(
       stationId: stationId,
@@ -69,6 +78,9 @@ class StationDutyLog {
       todayBottlesPacked: todayBottlesPacked ?? this.todayBottlesPacked,
       todayCratesPacked: todayCratesPacked ?? this.todayCratesPacked,
       lastUpdatedTime: lastUpdatedTime ?? this.lastUpdatedTime,
+      faultStatus: faultStatus ?? this.faultStatus,
+      faultType: faultType ?? this.faultType,
+      faultNotes: faultNotes ?? this.faultNotes,
     );
   }
 }

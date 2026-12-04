@@ -662,6 +662,86 @@ if (($uri === '/api/fleet/station/add' || $uri === '/fleet/station/add') && $met
     exit();
 }
 
+// 8B. Machine Fault Reporting & History
+// POST /api/fleet/report-fault
+if (($uri === '/api/fleet/report-fault' || $uri === '/fleet/report-fault') && $method === 'POST') {
+    $data = getJsonBody();
+    $stationId = $data['stationId'] ?? '';
+    $stationName = $data['stationName'] ?? '';
+    $machineCode = $data['machineCode'] ?? '';
+    $reportedByName = $data['reportedByName'] ?? 'Field Worker';
+    $reportedById = $data['reportedById'] ?? 'N/A';
+    $faultType = $data['faultType'] ?? 'Other';
+    $notes = $data['notes'] ?? '';
+    $timestamp = $data['timestamp'] ?? date('H:i');
+
+    try {
+        $pdo = getDbConnection();
+        $pdo->exec("CREATE TABLE IF NOT EXISTS fault_reports (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            station_id VARCHAR(50) NOT NULL,
+            station_name VARCHAR(150),
+            machine_code VARCHAR(50),
+            reported_by_name VARCHAR(150),
+            reported_by_id VARCHAR(50),
+            fault_type VARCHAR(100),
+            notes TEXT,
+            reported_time VARCHAR(50),
+            status VARCHAR(20) DEFAULT 'OPEN',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )");
+        $stmt = $pdo->prepare("INSERT INTO fault_reports (station_id, station_name, machine_code, reported_by_name, reported_by_id, fault_type, notes, reported_time, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'OPEN')");
+        $stmt->execute([$stationId, $stationName, $machineCode, $reportedByName, $reportedById, $faultType, $notes, $timestamp]);
+        echo json_encode(['success' => true, 'message' => 'Fault reported to cloud']);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit();
+}
+
+// POST /api/fleet/resolve-fault
+if (($uri === '/api/fleet/resolve-fault' || $uri === '/fleet/resolve-fault') && $method === 'POST') {
+    $data = getJsonBody();
+    $stationId = $data['stationId'] ?? '';
+    try {
+        $pdo = getDbConnection();
+        $stmt = $pdo->prepare("UPDATE fault_reports SET status = 'RESOLVED' WHERE station_id = ? AND status = 'OPEN'");
+        $stmt->execute([$stationId]);
+        echo json_encode(['success' => true, 'message' => 'Fault resolved']);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit();
+}
+
+// GET /api/fleet/faults
+if (($uri === '/api/fleet/faults' || $uri === '/fleet/faults') && $method === 'GET') {
+    try {
+        $pdo = getDbConnection();
+        $pdo->exec("CREATE TABLE IF NOT EXISTS fault_reports (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            station_id VARCHAR(50) NOT NULL,
+            station_name VARCHAR(150),
+            machine_code VARCHAR(50),
+            reported_by_name VARCHAR(150),
+            reported_by_id VARCHAR(50),
+            fault_type VARCHAR(100),
+            notes TEXT,
+            reported_time VARCHAR(50),
+            status VARCHAR(20) DEFAULT 'OPEN',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )");
+        $stmt = $pdo->query("SELECT id, station_id AS stationId, station_name AS stationName, machine_code AS machineCode, reported_by_name AS reportedByName, reported_by_id AS reportedById, fault_type AS faultType, notes, reported_time AS timestamp, status FROM fault_reports ORDER BY id DESC LIMIT 50");
+        echo json_encode(['success' => true, 'faults' => $stmt->fetchAll()]);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit();
+}
+
 // 9. Truck Gate Pass Loading
 // POST /api/logistics/truck-loading
 if (($uri === '/api/logistics/truck-loading' || $uri === '/logistics/truck-loading') && $method === 'POST') {

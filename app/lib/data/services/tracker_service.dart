@@ -269,6 +269,35 @@ class TrackerService extends ChangeNotifier {
           }
         }
       }
+      final cloudFaults = await ApiService.fetchFaults();
+      if (cloudFaults != null) {
+        faultLogs.clear();
+        for (final f in cloudFaults) {
+          final record = MachineFaultRecord(
+            id: '${f['id'] ?? ''}',
+            stationId: f['stationId'] ?? '',
+            stationName: f['stationName'] ?? '',
+            machineCode: f['machineCode'] ?? '',
+            reportedByName: f['reportedByName'] ?? 'Field Worker',
+            reportedById: f['reportedById'] ?? 'N/A',
+            faultType: f['faultType'] ?? 'Other',
+            notes: f['notes'] ?? '',
+            timestamp: f['timestamp'] ?? '',
+            status: f['status'] ?? 'OPEN',
+          );
+          faultLogs.add(record);
+          if (record.status == 'OPEN') {
+            final sIdx = stations.indexWhere((s) => s.stationId == record.stationId);
+            if (sIdx != -1) {
+              stations[sIdx] = stations[sIdx].copyWith(
+                faultStatus: 'FAULT',
+                faultType: record.faultType,
+                faultNotes: record.notes,
+              );
+            }
+          }
+        }
+      }
       notifyListeners();
     } catch (e) {
       debugPrint('[TrackerService] syncWithCloud error: $e');
@@ -285,6 +314,7 @@ class TrackerService extends ChangeNotifier {
   final List<RegisteredEmployee> registeredEmployees = [];
   final List<TruckLoadingRecord> truckDispatches = [];
   final List<ManualCashExchangeRecord> cashExchanges = [];
+  final List<MachineFaultRecord> faultLogs = [];
 
   // Working Locations List
   final List<String> operationalLocations = [
@@ -849,5 +879,110 @@ class TrackerService extends ChangeNotifier {
     );
 
     notifyListeners();
+  }
+
+  void reportMachineFault({
+    required String stationId,
+    required String faultType,
+    String? notes,
+  }) {
+    final idx = stations.indexWhere((s) => s.stationId == stationId);
+    if (idx != -1) {
+      final stn = stations[idx];
+      final now = DateTime.now();
+      final timeStr = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+      stations[idx] = stn.copyWith(
+        faultStatus: 'FAULT',
+        faultType: faultType,
+        faultNotes: notes?.trim().isNotEmpty == true ? notes!.trim() : null,
+        lastUpdatedTime: 'Just now',
+      );
+      faultLogs.insert(
+        0,
+        MachineFaultRecord(
+          id: 'FLT-${now.millisecondsSinceEpoch}',
+          stationId: stn.stationId,
+          stationName: stn.stationName,
+          machineCode: stn.machineCode,
+          reportedByName: stn.employeeName.isNotEmpty ? stn.employeeName : 'Field Worker',
+          reportedById: stn.employeeId.isNotEmpty ? stn.employeeId : 'N/A',
+          faultType: faultType,
+          notes: notes?.trim() ?? '',
+          timestamp: timeStr,
+          status: 'OPEN',
+        ),
+      );
+      notifyListeners();
+      ApiService.reportMachineFault(
+        stationId: stn.stationId,
+        stationName: stn.stationName,
+        machineCode: stn.machineCode,
+        reportedByName: stn.employeeName.isNotEmpty ? stn.employeeName : 'Field Worker',
+        reportedById: stn.employeeId.isNotEmpty ? stn.employeeId : 'N/A',
+        faultType: faultType,
+        notes: notes?.trim() ?? '',
+        timestamp: timeStr,
+      );
+    }
+  }
+
+  void resolveMachineFault(String stationId) {
+    final idx = stations.indexWhere((s) => s.stationId == stationId);
+    if (idx != -1) {
+      stations[idx] = stations[idx].copyWith(
+        faultStatus: 'OPERATIONAL',
+        faultType: '',
+        faultNotes: '',
+        lastUpdatedTime: 'Just now',
+      );
+      for (int i = 0; i < faultLogs.length; i++) {
+        if (faultLogs[i].stationId == stationId && faultLogs[i].status == 'OPEN') {
+          faultLogs[i] = faultLogs[i].copyWith(status: 'RESOLVED');
+        }
+      }
+      notifyListeners();
+      ApiService.resolveMachineFault(stationId);
+    }
+  }
+}
+
+class MachineFaultRecord {
+  final String id;
+  final String stationId;
+  final String stationName;
+  final String machineCode;
+  final String reportedByName;
+  final String reportedById;
+  final String faultType;
+  final String notes;
+  final String timestamp;
+  final String status;
+
+  MachineFaultRecord({
+    required this.id,
+    required this.stationId,
+    required this.stationName,
+    required this.machineCode,
+    required this.reportedByName,
+    required this.reportedById,
+    required this.faultType,
+    required this.notes,
+    required this.timestamp,
+    required this.status,
+  });
+
+  MachineFaultRecord copyWith({String? status}) {
+    return MachineFaultRecord(
+      id: id,
+      stationId: stationId,
+      stationName: stationName,
+      machineCode: machineCode,
+      reportedByName: reportedByName,
+      reportedById: reportedById,
+      faultType: faultType,
+      notes: notes,
+      timestamp: timestamp,
+      status: status ?? this.status,
+    );
   }
 }

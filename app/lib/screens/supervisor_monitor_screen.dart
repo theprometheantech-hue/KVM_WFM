@@ -1588,6 +1588,35 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                                   ),
                                 ),
                               ],
+                              if (stn.faultStatus == 'FAULT') ...[
+                                const SizedBox(height: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: Colors.red.shade50,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: Colors.red.shade200),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(Icons.warning_amber_rounded, size: 15, color: Colors.red.shade700),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          'FAULT: ${stn.faultType ?? 'Issue'}${stn.faultNotes != null && stn.faultNotes!.isNotEmpty ? ' — ${stn.faultNotes}' : ''}',
+                                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.red.shade800),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      TextButton(
+                                        style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
+                                        onPressed: () => tracker.resolveMachineFault(stn.stationId),
+                                        child: const Text('Resolve', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                               const SizedBox(height: 10),
                               // Live metrics chips
                               Container(
@@ -1642,6 +1671,95 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
           ),
         );
       },
+    );
+  }
+
+  void _showFaultHistoryModal() {
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final logs = tracker.faultLogs;
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            title: Row(
+              children: [
+                Icon(Icons.notifications_active, color: Colors.red.shade700),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text('Machine Fault History', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                ),
+                IconButton(icon: const Icon(Icons.close, size: 20), onPressed: () => Navigator.pop(ctx)),
+              ],
+            ),
+            content: SizedBox(
+              width: 420,
+              height: 360,
+              child: logs.isEmpty
+                  ? const Center(child: Text('No machine faults reported yet.', style: TextStyle(color: AppColors.textSecondary)))
+                  : ListView.separated(
+                      itemCount: logs.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (_, i) {
+                        final f = logs[i];
+                        final isOpen = f.status == 'OPEN';
+                        return Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: isOpen ? Colors.red.shade50 : Colors.green.shade50,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: isOpen ? Colors.red.shade200 : Colors.green.shade200),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${f.stationName} (${f.machineCode})',
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: isOpen ? Colors.red : Colors.green,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(f.status, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text('Fault: ${f.faultType}', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: isOpen ? Colors.red.shade900 : Colors.black87)),
+                              if (f.notes.isNotEmpty) Text('Notes: ${f.notes}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                              const SizedBox(height: 4),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text('By: ${f.reportedByName} (${f.reportedById}) • ${f.timestamp}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                                  if (isOpen)
+                                    TextButton(
+                                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                                      onPressed: () {
+                                        tracker.resolveMachineFault(f.stationId);
+                                        setModalState(() {});
+                                      },
+                                      child: const Text('Resolve', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -1967,6 +2085,32 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
               child: LanguageToggleButton(isCompact: true),
             ),
           ),
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              IconButton(
+                icon: Icon(
+                  Icons.notifications_outlined,
+                  color: tracker.faultLogs.any((f) => f.status == 'OPEN') ? Colors.red.shade700 : Colors.blueGrey,
+                ),
+                tooltip: 'Machine Fault Notifications',
+                onPressed: _showFaultHistoryModal,
+              ),
+              if (tracker.faultLogs.any((f) => f.status == 'OPEN'))
+                Positioned(
+                  right: 8,
+                  top: 8,
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle),
+                    child: Text(
+                      '${tracker.faultLogs.where((f) => f.status == 'OPEN').length}',
+                      style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+            ],
+          ),
           IconButton(
             icon: const Icon(Icons.sync, color: Colors.blueAccent),
             tooltip: tr('sync_cloud'),
@@ -2140,6 +2284,52 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (stations.any((s) => s.faultStatus == 'FAULT')) ...[
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.red.shade300),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(Icons.warning_amber_rounded, color: Colors.red.shade700, size: 18),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Machine Faults Reported (${stations.where((s) => s.faultStatus == 'FAULT').length})',
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.red.shade800),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            ...stations.where((s) => s.faultStatus == 'FAULT').map((fStn) => Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          '• ${fStn.stationName} (${fStn.machineCode}): ${fStn.faultType ?? 'Issue'}${fStn.faultNotes != null && fStn.faultNotes!.isNotEmpty ? ' — ${fStn.faultNotes}' : ''}',
+                                          style: TextStyle(fontSize: 12, color: Colors.red.shade900),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      TextButton(
+                                        style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)),
+                                        onPressed: () => tracker.resolveMachineFault(fStn.stationId),
+                                        child: const Text('Resolve', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                      ),
+                                    ],
+                                  ),
+                                )),
+                          ],
+                        ),
+                      ),
+                    ],
                     if (isMobile) ...[
                       Row(
                         children: [
