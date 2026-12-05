@@ -129,6 +129,10 @@ class AppStrings {
       'en': 'Bottles Received',
       'ta': 'பெறப்பட்ட பாட்டில்கள்',
     },
+    'no_staff_absent': {
+      'en': 'No Staff / Absent',
+      'ta': 'பணியாளர் இல்லை',
+    },
     'bottles_packed': {
       'en': 'Bottles Packed',
       'ta': 'பேக் செய்த பாட்டில்கள்',

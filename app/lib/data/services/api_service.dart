@@ -393,11 +393,15 @@ class ApiService {
   static Future<List<Map<String, dynamic>>?> fetchEmployeeWorkTracks({
     required String employeeId,
     String period = 'today',
+    String? startDate,
+    String? endDate,
   }) async {
     try {
-      final response = await http
-          .get(Uri.parse('$baseUrl/employee/daily-work?employeeId=$employeeId&period=$period'))
-          .timeout(const Duration(seconds: 10));
+      var url = '$baseUrl/employee/daily-work?employeeId=$employeeId&period=$period';
+      if (startDate != null && endDate != null) {
+        url += '&startDate=$startDate&endDate=$endDate';
+      }
+      final response = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 10));
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         if (data['success'] == true && data['logs'] != null) {

@@ -1727,7 +1727,7 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                                 child: OutlinedButton.icon(
                                   style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
                                   icon: const Icon(Icons.timeline, size: 15),
-                                  label: const Text('View Work Report (Daily / 1M / 2M / 3M)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                  label: const Text('Work Report Details', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                                   onPressed: () => _showEmployeeWorkTracksModal(stn),
                                 ),
                               ),
@@ -1747,15 +1747,24 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
 
   void _showEmployeeWorkTracksModal(StationDutyLog stn) {
     String selectedPeriod = 'today';
+    String? customStart;
+    String? customEnd;
     List<Map<String, dynamic>>? logs;
     bool isLoading = true;
 
-    showDialog(
+    showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           if (isLoading && logs == null) {
-            ApiService.fetchEmployeeWorkTracks(employeeId: stn.employeeId, period: selectedPeriod).then((res) {
+            ApiService.fetchEmployeeWorkTracks(
+              employeeId: stn.employeeId,
+              period: selectedPeriod,
+              startDate: customStart,
+              endDate: customEnd,
+            ).then((res) {
               if (ctx.mounted) {
                 setModalState(() {
                   logs = res ?? [];
@@ -1768,47 +1777,81 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
           final totalBottles = currentLogs.fold<int>(0, (sum, l) => sum + (int.tryParse('${l['bottleCount'] ?? 0}') ?? 0));
           final totalCrates = currentLogs.fold<int>(0, (sum, l) => sum + (int.tryParse('${l['crateCount'] ?? 0}') ?? 0));
 
-          return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            title: Row(
-              children: [
-                const Icon(Icons.timeline, color: AppColors.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text('${stn.employeeName} (${stn.employeeId})', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis),
-                ),
-                IconButton(icon: const Icon(Icons.close, size: 20), onPressed: () => Navigator.pop(ctx)),
-              ],
-            ),
-            content: SizedBox(
-              width: 440,
-              height: 400,
+          return DraggableScrollableSheet(
+            initialChildSize: 0.78,
+            minChildSize: 0.5,
+            maxChildSize: 0.94,
+            expand: false,
+            builder: (_, scrollCtrl) => Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (final p in [('today', 'Today'), ('1m', '1 Month'), ('2m', '2 Months'), ('3m', '3 Months')])
-                          Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: ChoiceChip(
-                              label: Text(p.$2, style: const TextStyle(fontSize: 11)),
-                              selected: selectedPeriod == p.$1,
-                              onSelected: (_) {
+                  Center(
+                    child: Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2))),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const Icon(Icons.timeline, color: AppColors.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${stn.employeeName} (${stn.employeeId})',
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      IconButton(icon: const Icon(Icons.close, size: 20), onPressed: () => Navigator.pop(ctx)),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final p in [
+                        ('today', 'Today'),
+                        ('weekly', 'Weekly'),
+                        ('monthly', 'Monthly'),
+                        ('quarterly', 'Quarterly'),
+                        ('half_yearly', 'Half-Yearly'),
+                        ('yearly', 'Yearly'),
+                        ('custom', customStart != null ? '$customStart..$customEnd' : 'Custom'),
+                      ])
+                        ChoiceChip(
+                          label: Text(p.$2, style: const TextStyle(fontSize: 11)),
+                          selected: selectedPeriod == p.$1,
+                          onSelected: (_) async {
+                            if (p.$1 == 'custom') {
+                              final range = await showDateRangePicker(
+                                context: ctx,
+                                firstDate: DateTime(2024),
+                                lastDate: DateTime.now().add(const Duration(days: 1)),
+                              );
+                              if (range != null) {
                                 setModalState(() {
-                                  selectedPeriod = p.$1;
+                                  selectedPeriod = 'custom';
+                                  customStart = range.start.toIso8601String().substring(0, 10);
+                                  customEnd = range.end.toIso8601String().substring(0, 10);
                                   isLoading = true;
                                   logs = null;
                                 });
-                              },
-                            ),
-                          ),
-                      ],
-                    ),
+                              }
+                            } else {
+                              setModalState(() {
+                                selectedPeriod = p.$1;
+                                customStart = null;
+                                customEnd = null;
+                                isLoading = true;
+                                logs = null;
+                              });
+                            }
+                          },
+                        ),
+                    ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(color: Colors.blue.shade50, borderRadius: BorderRadius.circular(8)),
@@ -1828,29 +1871,39 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                         : currentLogs.isEmpty
                             ? const Center(child: Text('No work logs found for this period.', style: TextStyle(color: AppColors.textSecondary)))
                             : ListView.separated(
+                                controller: scrollCtrl,
                                 itemCount: currentLogs.length,
-                                separatorBuilder: (_, __) => const SizedBox(height: 6),
+                                separatorBuilder: (_, __) => const SizedBox(height: 8),
                                 itemBuilder: (_, i) {
                                   final l = currentLogs[i];
                                   return Container(
-                                    padding: const EdgeInsets.all(10),
+                                    padding: const EdgeInsets.all(12),
                                     decoration: BoxDecoration(
                                       color: Colors.grey.shade50,
-                                      borderRadius: BorderRadius.circular(8),
+                                      borderRadius: BorderRadius.circular(10),
                                       border: Border.all(color: Colors.grey.shade200),
                                     ),
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         Row(
-                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                           children: [
-                                            Text('${l['entryType'] ?? 'UPDATE'}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.primary)),
-                                            Text('${l['createdAt'] ?? ''}', style: const TextStyle(fontSize: 10, color: AppColors.textSecondary)),
+                                            Expanded(
+                                              child: Text(
+                                                '${l['entryType'] ?? 'UPDATE'}',
+                                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.primary),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Text(
+                                              '${l['createdAt'] ?? ''}',
+                                              style: const TextStyle(fontSize: 10, color: AppColors.textSecondary),
+                                            ),
                                           ],
                                         ),
                                         const SizedBox(height: 4),
-                                        Text('Station: ${l['machineCode'] ?? ''} • Bottles: ${l['bottleCount'] ?? 0} • Crates: ${l['crateCount'] ?? 0}', style: const TextStyle(fontSize: 11)),
+                                        Text('Station: ${l['machineCode'] ?? ''} • Bottles: ${l['bottleCount'] ?? 0} • Crates: ${l['crateCount'] ?? 0}', style: const TextStyle(fontSize: 12)),
                                         if ((l['details'] ?? '').toString().isNotEmpty)
                                           Text('${l['details']}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
                                       ],

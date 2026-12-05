@@ -761,16 +761,24 @@ if (($uri === '/api/fleet/faults' || $uri === '/fleet/faults') && $method === 'G
     exit();
 }
 
-// 8C. Employee Daily & Periodic Work Tracks (Today, 1M, 2M, 3M, Custom)
-// GET /api/employee/daily-work?employeeId=EMP-102&period=today|1m|2m|3m
+// 8C. Employee Daily & Periodic Work Tracks (Today, Weekly, Monthly, Quarterly, Half-Yearly, Yearly, Custom)
+// GET /api/employee/daily-work?employeeId=EMP-102&period=today|weekly|monthly|quarterly|half_yearly|yearly|custom
 if ((strpos($uri, '/api/employee/daily-work') === 0 || strpos($uri, '/employee/daily-work') === 0) && $method === 'GET') {
     $empId = trim($_GET['employeeId'] ?? '');
     $period = strtolower(trim($_GET['period'] ?? 'today'));
-    $days = ($period === '3m') ? 90 : (($period === '2m') ? 60 : (($period === '1m') ? 30 : 1));
+    $startDate = trim($_GET['startDate'] ?? '');
+    $endDate = trim($_GET['endDate'] ?? '');
+    $daysMap = ['today' => 1, 'weekly' => 7, 'monthly' => 30, '1m' => 30, '2m' => 60, 'quarterly' => 90, '3m' => 90, 'half_yearly' => 180, 'yearly' => 365];
+    $days = $daysMap[$period] ?? 1;
     try {
         $pdo = getDbConnection();
-        $sql = "SELECT id, station_id AS stationId, machine_code AS machineCode, employee_id AS employeeId, entry_type AS entryType, bottle_count AS bottleCount, crate_count AS crateCount, vendor_name AS vendorName, vehicle_or_driver AS details, created_at AS createdAt FROM duty_logs WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL ? DAY)";
-        $params = [$days - 1];
+        if ($period === 'custom' && !empty($startDate) && !empty($endDate)) {
+            $sql = "SELECT id, station_id AS stationId, machine_code AS machineCode, employee_id AS employeeId, entry_type AS entryType, bottle_count AS bottleCount, crate_count AS crateCount, vendor_name AS vendorName, vehicle_or_driver AS details, created_at AS createdAt FROM duty_logs WHERE DATE(created_at) BETWEEN ? AND ?";
+            $params = [$startDate, $endDate];
+        } else {
+            $sql = "SELECT id, station_id AS stationId, machine_code AS machineCode, employee_id AS employeeId, entry_type AS entryType, bottle_count AS bottleCount, crate_count AS crateCount, vendor_name AS vendorName, vehicle_or_driver AS details, created_at AS createdAt FROM duty_logs WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL ? DAY)";
+            $params = [$days - 1];
+        }
         if (!empty($empId)) {
             $sql .= " AND employee_id = ?";
             $params[] = $empId;
