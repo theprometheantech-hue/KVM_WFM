@@ -200,10 +200,21 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
         );
 
         if (!mounted) return;
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => const EmployeeDutyScreen()),
-        );
+        final isMgr = emp.employeeId.toUpperCase().startsWith('MGR-');
+        final isSup = emp.employeeId.toUpperCase().startsWith('SUP-');
+        if (isMgr || isSup) {
+          tracker.currentHrmsRole = isMgr ? 'manager' : 'supervisor';
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => const SupervisorMonitorScreen()),
+          );
+        } else {
+          tracker.currentHrmsRole = 'employee';
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => const EmployeeDutyScreen()),
+          );
+        }
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(

@@ -305,6 +305,8 @@ class TrackerService extends ChangeNotifier {
   }
 
   String currentRole = 'supervisor';
+  String currentHrmsRole = 'admin'; // 'admin' | 'manager' | 'supervisor' | 'employee'
+  bool get isSupervisorRestricted => currentHrmsRole == 'supervisor';
   String activeEmployeeName = '';
   String activeEmployeeId = '';
   String activeStationId = 'STN-001';

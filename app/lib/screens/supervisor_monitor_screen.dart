@@ -201,11 +201,15 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                           ),
-                          items: const [
-                            DropdownMenuItem(value: 'employee', child: Text('Employee (Field Operator)')),
-                            DropdownMenuItem(value: 'supervisor', child: Text('Supervisor (Fleet Oversight)')),
-                            DropdownMenuItem(value: 'manager', child: Text('Manager (Full HRMS Control)')),
-                          ],
+                          items: tracker.isSupervisorRestricted
+                              ? const [
+                                  DropdownMenuItem(value: 'employee', child: Text('Employee (Field Operator)')),
+                                ]
+                              : const [
+                                  DropdownMenuItem(value: 'employee', child: Text('Employee (Field Operator)')),
+                                  DropdownMenuItem(value: 'supervisor', child: Text('Supervisor (Fleet Oversight)')),
+                                  DropdownMenuItem(value: 'manager', child: Text('Manager (Full HRMS Control)')),
+                                ],
                           onChanged: isSaving
                               ? null
                               : (val) {
