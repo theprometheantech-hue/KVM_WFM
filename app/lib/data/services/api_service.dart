@@ -413,5 +413,67 @@ class ApiService {
       return null;
     }
   }
+
+  static Future<bool> postTruckLoading({
+    required String stationId,
+    required String machineCode,
+    required String employeeId,
+    required String employeeName,
+    required String vendorName,
+    required int packagesCount,
+    required int totalBottlesLoaded,
+    required String truckVehicleNumber,
+    required String driverName,
+    required String driverMobile,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/logistics/truck-loading'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'stationId': stationId,
+          'machineCode': machineCode,
+          'employeeId': employeeId,
+          'employeeName': employeeName,
+          'vendorName': vendorName,
+          'packagesCount': packagesCount,
+          'totalBottlesLoaded': totalBottlesLoaded,
+          'truckVehicleNumber': truckVehicleNumber,
+          'driverName': driverName,
+          'driverMobile': driverMobile,
+        }),
+      ).timeout(const Duration(seconds: 10));
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  static Future<bool> postCashExchange({
+    required String stationId,
+    required String machineCode,
+    required String employeeId,
+    required String employeeName,
+    required double cashPaidToCustomer,
+    required int bottlesCollected,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/cash/exchange'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'stationId': stationId,
+          'machineCode': machineCode,
+          'employeeId': employeeId,
+          'employeeName': employeeName,
+          'cashPaidToCustomer': cashPaidToCustomer,
+          'bottlesCollected': bottlesCollected,
+        }),
+      ).timeout(const Duration(seconds: 10));
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (e) {
+      return false;
+    }
+  }
 }
 

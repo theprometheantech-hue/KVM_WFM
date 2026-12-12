@@ -620,18 +620,36 @@ if (($uri === '/api/attendance/shift-checkin' || $uri === '/attendance/shift-che
 if (($uri === '/api/fleet/readings' || $uri === '/fleet/readings') && $method === 'POST') {
     $data = getJsonBody();
     $machineId = $data['machineId'] ?? '';
+    $employeeId = $data['employeeId'] ?? '';
     $entryType = $data['entryType'] ?? '';
     $cumulativeBilled = (int) ($data['cumulativeBilledCount'] ?? 0);
     $bottlesCollected = (int) ($data['bottlesCollected'] ?? 0);
     $cratesCount = (int) ($data['cratesCount'] ?? 0);
+    $vendorName = $data['vendorName'] ?? '';
+    $driverOrVehicle = $data['driverOrVehicle'] ?? '';
+    $now = date('H:i');
 
     try {
+        $stnStmt = $pdo->prepare("SELECT station_id, machine_code, employee_name FROM stations WHERE station_id = ? OR machine_code = ? LIMIT 1");
+        $stnStmt->execute([$machineId, $machineId]);
+        $stnRow = $stnStmt->fetch();
+        $realStnId = $stnRow['station_id'] ?? $machineId;
+        $realMchCode = $stnRow['machine_code'] ?? $machineId;
+        $empName = $stnRow['employee_name'] ?? '';
+        $logId = "LOG-" . time() . "-" . rand(100, 999);
+
         if ($entryType === 'RECEIVED') {
             $stmt = $pdo->prepare("UPDATE stations SET today_bottles_received = today_bottles_received + ? WHERE station_id = ? OR machine_code = ?");
             $stmt->execute([$cumulativeBilled, $machineId, $machineId]);
+
+            $logStmt = $pdo->prepare("INSERT INTO duty_logs (log_id, station_id, machine_code, employee_id, employee_name, entry_type, bottle_count, crate_count, vendor_name, vehicle_or_driver, timestamp) VALUES (?, ?, ?, ?, ?, 'RECEIVED', ?, 0, 'Customer Deposit', 'Machine counter update', ?)");
+            $logStmt->execute([$logId, $realStnId, $realMchCode, $employeeId, $empName, $cumulativeBilled, $now]);
         } else {
             $stmt = $pdo->prepare("UPDATE stations SET today_bottles_packed = today_bottles_packed + ?, today_crates_packed = today_crates_packed + ? WHERE station_id = ? OR machine_code = ?");
             $stmt->execute([$bottlesCollected, $cratesCount, $machineId, $machineId]);
+
+            $logStmt = $pdo->prepare("INSERT INTO duty_logs (log_id, station_id, machine_code, employee_id, employee_name, entry_type, bottle_count, crate_count, vendor_name, vehicle_or_driver, timestamp) VALUES (?, ?, ?, ?, ?, 'PACKED', ?, ?, ?, ?, ?)");
+            $logStmt->execute([$logId, $realStnId, $realMchCode, $employeeId, $empName, $bottlesCollected, $cratesCount, $vendorName, $driverOrVehicle, $now]);
         }
         http_response_code(201);
         echo json_encode(['success' => true, 'message' => 'Deposit reading updated in database']);
@@ -816,6 +834,11 @@ if (($uri === '/api/logistics/truck-loading' || $uri === '/logistics/truck-loadi
         $stmt = $pdo->prepare("INSERT INTO truck_dispatches (loading_id, station_id, machine_code, employee_id, employee_name, vendor_name, packages_count, total_bottles_loaded, truck_vehicle_number, driver_name, driver_mobile, status, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'GATE_EXIT_AUTHORIZED', ?)");
         $stmt->execute([$loadingId, $stationId, $machineCode, $employeeId, $employeeName, $vendorName, $packagesCount, $totalBottlesLoaded, $truckVehicleNumber, $driverName, $driverMobile, $timestamp]);
 
+        $logId = "LOG-TRK-" . time() . "-" . rand(100, 999);
+        $driverSummary = "Driver: $driverName ($truckVehicleNumber)" . (!empty($driverMobile) ? " • $driverMobile" : "");
+        $logStmt = $pdo->prepare("INSERT INTO duty_logs (log_id, station_id, machine_code, employee_id, employee_name, entry_type, bottle_count, crate_count, vendor_name, vehicle_or_driver, timestamp) VALUES (?, ?, ?, ?, ?, 'TRUCK_LOADED', ?, ?, ?, ?, ?)");
+        $logStmt->execute([$logId, $stationId, $machineCode, $employeeId, $employeeName, $totalBottlesLoaded, $packagesCount, $vendorName, $driverSummary, date('H:i')]);
+
         http_response_code(201);
         echo json_encode([
             'success' => true,
@@ -850,6 +873,15 @@ if (($uri === '/api/cash/exchange' || $uri === '/cash/exchange') && $method === 
     try {
         $stmt = $pdo->prepare("INSERT INTO cash_exchanges (exchange_id, station_id, machine_code, employee_id, employee_name, cash_paid_to_customer, bottles_collected, is_deposited_into_machine, is_digitally_reimbursed, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, FALSE, ?)");
         $stmt->execute([$exchangeId, $stationId, $machineCode, $employeeId, $employeeName, $cashPaid, $bottles, $timestamp]);
+
+        $stnUpd = $pdo->prepare("UPDATE stations SET today_bottles_received = today_bottles_received + ? WHERE station_id = ? OR machine_code = ?");
+        $stnUpd->execute([$bottles, $stationId, $machineCode]);
+
+        $logId = "LOG-CSH-" . time() . "-" . rand(100, 999);
+        $cashLabel = "Manual Cash: ₹" . number_format($cashPaid, 0, '.', '');
+        $cashDetails = "Cash given to customer: ₹" . number_format($cashPaid, 0, '.', '') . " ($bottles btls)";
+        $logStmt = $pdo->prepare("INSERT INTO duty_logs (log_id, station_id, machine_code, employee_id, employee_name, entry_type, bottle_count, crate_count, vendor_name, vehicle_or_driver, timestamp) VALUES (?, ?, ?, ?, ?, 'CASH_EXCHANGE', ?, 0, ?, ?, ?)");
+        $logStmt->execute([$logId, $stationId, $machineCode, $employeeId, $employeeName, $bottles, $cashLabel, $cashDetails, date('H:i')]);
 
         http_response_code(201);
         echo json_encode([

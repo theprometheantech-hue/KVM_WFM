@@ -933,6 +933,13 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
           final currentLogs = logs ?? [];
           final totalBottles = currentLogs.fold<int>(0, (sum, l) => sum + (int.tryParse('${l['bottleCount'] ?? 0}') ?? 0));
           final totalCrates = currentLogs.fold<int>(0, (sum, l) => sum + (int.tryParse('${l['crateCount'] ?? 0}') ?? 0));
+          final totalCash = currentLogs.fold<double>(0, (sum, l) {
+            if ('${l['entryType']}' == 'CASH_EXCHANGE') {
+              final m = RegExp(r'₹(\d+(?:\.\d+)?)').firstMatch('${l['vendorName'] ?? ''} ${l['details'] ?? ''}');
+              if (m != null) return sum + (double.tryParse(m.group(1)!) ?? 0);
+            }
+            return sum;
+          });
 
           return DraggableScrollableSheet(
             initialChildSize: 0.78,
@@ -1012,12 +1019,15 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(color: Colors.blue.shade50, borderRadius: BorderRadius.circular(8)),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceAround,
+                      spacing: 12,
+                      runSpacing: 4,
                       children: [
                         Text('Entries: ${currentLogs.length}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                         Text('Bottles: $totalBottles', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.primary)),
                         Text('Crates: $totalCrates', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.teal)),
+                        Text('Cash: ₹${totalCash.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.green)),
                       ],
                     ),
                   ),
@@ -1061,6 +1071,8 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                                         ),
                                         const SizedBox(height: 4),
                                         Text('Station: ${l['machineCode'] ?? ''} • Bottles: ${l['bottleCount'] ?? 0} • Crates: ${l['crateCount'] ?? 0}', style: const TextStyle(fontSize: 12)),
+                                        if ((l['vendorName'] ?? '').toString().isNotEmpty)
+                                          Text('${l['vendorName']}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.black87)),
                                         if ((l['details'] ?? '').toString().isNotEmpty)
                                           Text('${l['details']}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
                                       ],

@@ -847,6 +847,19 @@ class TrackerService extends ChangeNotifier {
     );
 
     notifyListeners();
+
+    ApiService.postTruckLoading(
+      stationId: record.stationId,
+      machineCode: record.machineCode,
+      employeeId: record.employeeId,
+      employeeName: record.employeeName,
+      vendorName: record.vendorName,
+      packagesCount: record.packagesCount,
+      totalBottlesLoaded: record.totalBottlesLoaded,
+      truckVehicleNumber: record.truckVehicleNumber,
+      driverName: record.driverName,
+      driverMobile: record.driverMobile,
+    );
   }
 
   void recordCashExchange(ManualCashExchangeRecord exchange) {
@@ -882,6 +895,15 @@ class TrackerService extends ChangeNotifier {
     );
 
     notifyListeners();
+
+    ApiService.postCashExchange(
+      stationId: exchange.stationId,
+      machineCode: exchange.machineCode,
+      employeeId: exchange.employeeId,
+      employeeName: exchange.employeeName,
+      cashPaidToCustomer: exchange.cashPaidToCustomer,
+      bottlesCollected: exchange.bottlesCollected,
+    );
   }
 
   void reportMachineFault({
