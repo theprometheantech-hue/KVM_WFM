@@ -3186,33 +3186,55 @@ class _FleetFilterHeaderDelegate extends SliverPersistentHeaderDelegate {
             physics: const BouncingScrollPhysics(),
             child: Row(
               children: [
-                FilterChip(
-                  label: Text(tr('all_stations')),
-                  selected: selectedFilter == 'All',
-                  onSelected: (_) => onFilterChanged('All'),
-                ),
-                const SizedBox(width: 8),
-                FilterChip(
-                  label: Text(tr('present')),
-                  selected: selectedFilter == 'Present',
-                  onSelected: (_) => onFilterChanged('Present'),
-                ),
-                const SizedBox(width: 8),
-                FilterChip(
-                  label: Text(tr('absent')),
-                  selected: selectedFilter == 'Absent',
-                  onSelected: (_) => onFilterChanged('Absent'),
-                ),
-                const SizedBox(width: 12),
+                for (final item in [
+                  (tr('all_stations'), 'All'),
+                  (tr('present'), 'Present'),
+                  (tr('absent'), 'Absent'),
+                ]) ...[
+                  InkWell(
+                    onTap: () => onFilterChanged(item.$2),
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: selectedFilter == item.$2 ? Colors.blue.shade700 : Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: selectedFilter == item.$2 ? Colors.blue.shade700 : Colors.grey.shade400,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (selectedFilter == item.$2) ...[
+                            const Icon(Icons.check, size: 15, color: Colors.white),
+                            const SizedBox(width: 6),
+                          ],
+                          Text(
+                            item.$1,
+                            softWrap: false,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: selectedFilter == item.$2 ? Colors.white : Colors.black87,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                const SizedBox(width: 4),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.primary,
                     side: BorderSide(color: AppColors.primary.withOpacity(0.4)),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                     visualDensity: VisualDensity.compact,
                   ),
                   icon: const Icon(Icons.groups, size: 16),
-                  label: Text(tr('view_all_staff'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                  label: Text(tr('view_all_staff'), softWrap: false, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
                   onPressed: onViewAllStaff,
                 ),
               ],
