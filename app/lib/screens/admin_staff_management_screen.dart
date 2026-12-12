@@ -568,23 +568,17 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 64,
-        title: Text(tr('staff_management_title')),
+        title: Text(
+          tr('staff_management_title'),
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           const Center(
             child: Padding(
-              padding: EdgeInsets.only(top: 10, bottom: 10, right: 8),
+              padding: EdgeInsets.only(top: 10, bottom: 10, right: 4),
               child: LanguageToggleButton(isCompact: true),
             ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.add_location_alt_outlined),
-            tooltip: tr('add_location'),
-            onPressed: _showAddLocationDialog,
-          ),
-          IconButton(
-            icon: const Icon(Icons.person_add_alt),
-            tooltip: tr('add_employee'),
-            onPressed: _showAddEmployeeDialog,
           ),
           IconButton(
             icon: _isSyncing
@@ -594,13 +588,6 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
             onPressed: _silentSyncFromBackend,
           ),
         ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.person_add),
-        label: const Text('+ Add New Employee'),
-        onPressed: _showAddEmployeeDialog,
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -623,42 +610,60 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
             ),
           ),
 
-          // Search bar & Action Buttons
+          // Search bar & Action Buttons (Responsive for Web & Mobile)
           Padding(
             padding: const EdgeInsets.all(12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    decoration: InputDecoration(
-                      hintText: 'Search employee name, ID, mobile, or assigned station...',
-                      prefixIcon: const Icon(Icons.search),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final isWide = constraints.maxWidth >= 700;
+                final searchField = TextField(
+                  decoration: InputDecoration(
+                    hintText: 'Search name, ID, mobile, or station...',
+                    prefixIcon: const Icon(Icons.search, size: 20),
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
+                    isDense: true,
+                  ),
+                  onChanged: (val) => setState(() => _search = val),
+                );
+                final addEmpBtn = SizedBox(
+                  height: 42,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(0, 42),
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
                     ),
-                    onChanged: (val) => setState(() => _search = val),
+                    icon: const Icon(Icons.person_add, size: 17),
+                    label: const Text('+ Add Employee', maxLines: 1, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    onPressed: _showAddEmployeeDialog,
                   ),
-                ),
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                  ),
-                  icon: const Icon(Icons.add_location_alt, size: 18),
-                  label: const Text('+ Add Location'),
-                  onPressed: _showAddLocationDialog,
-                ),
-                const SizedBox(width: 8),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                  ),
-                  icon: const Icon(Icons.person_add, size: 18),
-                  label: const Text('+ Add Employee'),
-                  onPressed: _showAddEmployeeDialog,
-                ),
-              ],
+                );
+
+                if (isWide) {
+                  return Row(
+                    children: [
+                      Expanded(child: searchField),
+                      const SizedBox(width: 10),
+                      addEmpBtn,
+                    ],
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    searchField,
+                    const SizedBox(height: 10),
+                    addEmpBtn,
+                  ],
+                );
+              },
             ),
           ),
 
@@ -668,13 +673,21 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Active Provisioned Staff: ${employees.length} Employee(s)',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.textSecondary),
+                Flexible(
+                  child: Text(
+                    'Active Staff: ${employees.length}',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.textSecondary),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                Text(
-                  'Stations: ${tracker.stations.where((s) => s.employeeName != 'Unassigned').length} Assigned / ${tracker.stations.length} Total',
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primary),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    'Stations: ${tracker.stations.where((s) => s.employeeName != 'Unassigned').length} / ${tracker.stations.length} Assigned',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primary),
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                  ),
                 ),
               ],
             ),
@@ -845,23 +858,32 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                                             backgroundColor: Colors.grey.shade100,
                                             foregroundColor: Colors.black87,
                                             elevation: 0,
-                                            minimumSize: const Size(0, 34),
+                                            minimumSize: const Size(0, 36),
+                                            padding: const EdgeInsets.symmetric(horizontal: 8),
                                           ),
-                                          icon: const Icon(Icons.swap_horiz, size: 16),
-                                          label: const Text('Reassign Station', style: TextStyle(fontSize: 12)),
+                                          icon: const Icon(Icons.swap_horiz, size: 15),
+                                          label: const FittedBox(fit: BoxFit.scaleDown, child: Text('Reassign', style: TextStyle(fontSize: 12))),
                                           onPressed: () {
                                             _showReassignDialog(emp);
                                           },
                                         ),
                                       ),
                                       const SizedBox(width: 8),
-                                      TextButton.icon(
-                                        style: TextButton.styleFrom(
-                                          foregroundColor: Colors.red,
-                                          visualDensity: VisualDensity.compact,
+                                      Expanded(
+                                        child: OutlinedButton.icon(
+                                          style: OutlinedButton.styleFrom(
+                                            minimumSize: const Size(0, 36),
+                                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                                          ),
+                                          icon: const Icon(Icons.timeline, size: 15),
+                                          label: const FittedBox(fit: BoxFit.scaleDown, child: Text('Work History', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold))),
+                                          onPressed: () => _showStaffWorkHistoryModal(emp),
                                         ),
-                                        icon: const Icon(Icons.delete_outline, color: Colors.red, size: 18),
-                                        label: const Text('Remove', style: TextStyle(color: Colors.red, fontSize: 12, fontWeight: FontWeight.bold)),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      IconButton(
+                                        tooltip: 'Remove Staff',
+                                        icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
                                         onPressed: () => _confirmDeleteEmployee(emp),
                                       ),
                                     ],
@@ -876,6 +898,182 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                   ),
           ),
         ],
+      ),
+    );
+  }
+
+  void _showStaffWorkHistoryModal(RegisteredEmployee emp) {
+    String selectedPeriod = 'today';
+    String? customStart;
+    String? customEnd;
+    List<Map<String, dynamic>>? logs;
+    bool isLoading = true;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          if (isLoading && logs == null) {
+            ApiService.fetchEmployeeWorkTracks(
+              employeeId: emp.employeeId,
+              period: selectedPeriod,
+              startDate: customStart,
+              endDate: customEnd,
+            ).then((res) {
+              if (ctx.mounted) {
+                setModalState(() {
+                  logs = res ?? [];
+                  isLoading = false;
+                });
+              }
+            });
+          }
+          final currentLogs = logs ?? [];
+          final totalBottles = currentLogs.fold<int>(0, (sum, l) => sum + (int.tryParse('${l['bottleCount'] ?? 0}') ?? 0));
+          final totalCrates = currentLogs.fold<int>(0, (sum, l) => sum + (int.tryParse('${l['crateCount'] ?? 0}') ?? 0));
+
+          return DraggableScrollableSheet(
+            initialChildSize: 0.78,
+            minChildSize: 0.5,
+            maxChildSize: 0.94,
+            expand: false,
+            builder: (_, scrollCtrl) => Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2))),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const Icon(Icons.timeline, color: AppColors.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${emp.fullName} (${emp.employeeId})',
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      IconButton(icon: const Icon(Icons.close, size: 20), onPressed: () => Navigator.pop(ctx)),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final p in [
+                        ('today', 'Today'),
+                        ('weekly', 'Weekly'),
+                        ('monthly', 'Monthly'),
+                        ('quarterly', 'Quarterly'),
+                        ('half_yearly', 'Half-Yearly'),
+                        ('yearly', 'Yearly'),
+                        ('custom', customStart != null ? '$customStart..$customEnd' : 'Custom'),
+                      ])
+                        ChoiceChip(
+                          label: Text(p.$2, style: const TextStyle(fontSize: 11)),
+                          selected: selectedPeriod == p.$1,
+                          onSelected: (_) async {
+                            if (p.$1 == 'custom') {
+                              final range = await showDateRangePicker(
+                                context: ctx,
+                                firstDate: DateTime(2024),
+                                lastDate: DateTime.now().add(const Duration(days: 1)),
+                              );
+                              if (range != null) {
+                                setModalState(() {
+                                  selectedPeriod = 'custom';
+                                  customStart = range.start.toIso8601String().substring(0, 10);
+                                  customEnd = range.end.toIso8601String().substring(0, 10);
+                                  isLoading = true;
+                                  logs = null;
+                                });
+                              }
+                            } else {
+                              setModalState(() {
+                                selectedPeriod = p.$1;
+                                customStart = null;
+                                customEnd = null;
+                                isLoading = true;
+                                logs = null;
+                              });
+                            }
+                          },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: Colors.blue.shade50, borderRadius: BorderRadius.circular(8)),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        Text('Entries: ${currentLogs.length}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                        Text('Bottles: $totalBottles', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.primary)),
+                        Text('Crates: $totalCrates', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.teal)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: isLoading
+                        ? const Center(child: CircularProgressIndicator())
+                        : currentLogs.isEmpty
+                            ? const Center(child: Text('No work logs found for this period.', style: TextStyle(color: AppColors.textSecondary)))
+                            : ListView.separated(
+                                controller: scrollCtrl,
+                                itemCount: currentLogs.length,
+                                separatorBuilder: (_, __) => const SizedBox(height: 8),
+                                itemBuilder: (_, i) {
+                                  final l = currentLogs[i];
+                                  return Container(
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: Colors.grey.shade50,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(color: Colors.grey.shade200),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                '${l['entryType'] ?? 'UPDATE'}',
+                                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.primary),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Text(
+                                              '${l['createdAt'] ?? ''}',
+                                              style: const TextStyle(fontSize: 10, color: AppColors.textSecondary),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text('Station: ${l['machineCode'] ?? ''} • Bottles: ${l['bottleCount'] ?? 0} • Crates: ${l['crateCount'] ?? 0}', style: const TextStyle(fontSize: 12)),
+                                        if ((l['details'] ?? '').toString().isNotEmpty)
+                                          Text('${l['details']}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }
