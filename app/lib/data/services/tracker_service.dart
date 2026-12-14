@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/duty_log_model.dart';
@@ -152,8 +153,80 @@ class TrackerService extends ChangeNotifier {
     }
   }
 
+  Future<void> _enqueueOfflineAction(Map<String, dynamic> action) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList('pending_sync_queue_v1') ?? [];
+      list.add(jsonEncode(action));
+      await prefs.setStringList('pending_sync_queue_v1', list);
+    } catch (e) {
+      debugPrint('[TrackerService] enqueueOfflineAction error: $e');
+    }
+  }
+
+  Future<void> _flushOfflineQueue() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList('pending_sync_queue_v1') ?? [];
+      if (list.isEmpty) return;
+      final remaining = <String>[];
+      for (final raw in list) {
+        final item = jsonDecode(raw) as Map<String, dynamic>;
+        bool ok = false;
+        switch (item['type']) {
+          case 'RECEIVED':
+            ok = await ApiService.postBottlesReceived(
+              stationId: item['stationId'] ?? '',
+              employeeId: item['employeeId'] ?? '',
+              bottleCount: item['bottleCount'] ?? 0,
+            );
+            break;
+          case 'PACKED':
+            ok = await ApiService.postBottlesPacked(
+              stationId: item['stationId'] ?? '',
+              employeeId: item['employeeId'] ?? '',
+              bottleCount: item['bottleCount'] ?? 0,
+              crateCount: item['crateCount'] ?? 0,
+              vendorName: item['vendorName'] ?? '',
+              driverOrVehicle: item['driverOrVehicle'] ?? '',
+            );
+            break;
+          case 'TRUCK_LOADED':
+            ok = await ApiService.postTruckLoading(
+              stationId: item['stationId'] ?? '',
+              machineCode: item['machineCode'] ?? '',
+              employeeId: item['employeeId'] ?? '',
+              employeeName: item['employeeName'] ?? '',
+              vendorName: item['vendorName'] ?? '',
+              packagesCount: item['packagesCount'] ?? 1,
+              totalBottlesLoaded: item['totalBottlesLoaded'] ?? 0,
+              truckVehicleNumber: item['truckVehicleNumber'] ?? '',
+              driverName: item['driverName'] ?? '',
+              driverMobile: item['driverMobile'] ?? '',
+            );
+            break;
+          case 'CASH_EXCHANGE':
+            ok = await ApiService.postCashExchange(
+              stationId: item['stationId'] ?? '',
+              machineCode: item['machineCode'] ?? '',
+              employeeId: item['employeeId'] ?? '',
+              employeeName: item['employeeName'] ?? '',
+              cashPaidToCustomer: (item['cashPaidToCustomer'] as num?)?.toDouble() ?? 0.0,
+              bottlesCollected: item['bottlesCollected'] ?? 0,
+            );
+            break;
+        }
+        if (!ok) remaining.add(raw);
+      }
+      await prefs.setStringList('pending_sync_queue_v1', remaining);
+    } catch (e) {
+      debugPrint('[TrackerService] flushOfflineQueue error: $e');
+    }
+  }
+
   Future<void> syncWithCloud() async {
     try {
+      await _flushOfflineQueue();
       // 1. Fetch live fleet stations from Hostinger MySQL
       final liveStations = await ApiService.fetchLiveFleet();
       if (liveStations != null && liveStations.isNotEmpty) {
@@ -296,6 +369,30 @@ class TrackerService extends ChangeNotifier {
               );
             }
           }
+        }
+      }
+      final cloudCash = await ApiService.fetchCashExchanges();
+      if (cloudCash != null) {
+        cashExchanges.clear();
+        for (final c in cloudCash) {
+          final stnId = c['stationId'] ?? '';
+          final matchingStn = stations.where((s) => s.stationId == stnId).firstOrNull;
+          cashExchanges.add(
+            ManualCashExchangeRecord(
+              id: '${c['id'] ?? ''}',
+              stationId: stnId,
+              stationName: matchingStn?.stationName ?? c['machineCode'] ?? 'Station',
+              machineCode: c['machineCode'] ?? '',
+              employeeId: c['employeeId'] ?? '',
+              employeeName: c['employeeName'] ?? '',
+              cashPaidToCustomer: double.tryParse('${c['cashPaidToCustomer'] ?? 0}') ?? 0.0,
+              bottlesCollected: int.tryParse('${c['bottlesCollected'] ?? 0}') ?? 0,
+              isDepositedIntoMachine: c['isDepositedIntoMachine'] == 1 || c['isDepositedIntoMachine'] == true,
+              isDigitallyReimbursed: c['isDigitallyReimbursed'] == 1 || c['isDigitallyReimbursed'] == true,
+              timestamp: c['timestamp'] ?? '',
+              createdAt: DateTime.tryParse('${c['timestamp'] ?? ''}') ?? DateTime.now(),
+            ),
+          );
         }
       }
       notifyListeners();
@@ -758,11 +855,20 @@ class TrackerService extends ChangeNotifier {
 
       // 2. Sync to Hostinger MySQL Database via ApiService
       try {
-        await ApiService.postBottlesReceived(
+        final empId = activeEmployeeId.isNotEmpty ? activeEmployeeId : current.employeeId;
+        final ok = await ApiService.postBottlesReceived(
           stationId: current.stationId,
-          employeeId: activeEmployeeId.isNotEmpty ? activeEmployeeId : current.employeeId,
+          employeeId: empId,
           bottleCount: count,
         );
+        if (!ok) {
+          await _enqueueOfflineAction({
+            'type': 'RECEIVED',
+            'stationId': current.stationId,
+            'employeeId': empId,
+            'bottleCount': count,
+          });
+        }
       } catch (e) {
         debugPrint('[TrackerService] cloud sync bottle count error: $e');
       }
@@ -812,14 +918,26 @@ class TrackerService extends ChangeNotifier {
 
       // 2. Sync to Hostinger MySQL Database via ApiService
       try {
-        await ApiService.postBottlesPacked(
+        final empId = activeEmployeeId.isNotEmpty ? activeEmployeeId : current.employeeId;
+        final ok = await ApiService.postBottlesPacked(
           stationId: current.stationId,
-          employeeId: activeEmployeeId.isNotEmpty ? activeEmployeeId : current.employeeId,
+          employeeId: empId,
           bottleCount: bottleCount,
           crateCount: crateCount,
           vendorName: vendor ?? 'EcoRecycle Logistics',
           driverOrVehicle: driver ?? 'Scheduled Vendor Truck',
         );
+        if (!ok) {
+          await _enqueueOfflineAction({
+            'type': 'PACKED',
+            'stationId': current.stationId,
+            'employeeId': empId,
+            'bottleCount': bottleCount,
+            'crateCount': crateCount,
+            'vendorName': vendor ?? 'EcoRecycle Logistics',
+            'driverOrVehicle': driver ?? 'Scheduled Vendor Truck',
+          });
+        }
       } catch (e) {
         debugPrint('[TrackerService] cloud sync packed count error: $e');
       }
@@ -859,7 +977,23 @@ class TrackerService extends ChangeNotifier {
       truckVehicleNumber: record.truckVehicleNumber,
       driverName: record.driverName,
       driverMobile: record.driverMobile,
-    );
+    ).then((ok) {
+      if (!ok) {
+        _enqueueOfflineAction({
+          'type': 'TRUCK_LOADED',
+          'stationId': record.stationId,
+          'machineCode': record.machineCode,
+          'employeeId': record.employeeId,
+          'employeeName': record.employeeName,
+          'vendorName': record.vendorName,
+          'packagesCount': record.packagesCount,
+          'totalBottlesLoaded': record.totalBottlesLoaded,
+          'truckVehicleNumber': record.truckVehicleNumber,
+          'driverName': record.driverName,
+          'driverMobile': record.driverMobile,
+        });
+      }
+    });
   }
 
   void recordCashExchange(ManualCashExchangeRecord exchange) {
@@ -903,7 +1037,19 @@ class TrackerService extends ChangeNotifier {
       employeeName: exchange.employeeName,
       cashPaidToCustomer: exchange.cashPaidToCustomer,
       bottlesCollected: exchange.bottlesCollected,
-    );
+    ).then((ok) {
+      if (!ok) {
+        _enqueueOfflineAction({
+          'type': 'CASH_EXCHANGE',
+          'stationId': exchange.stationId,
+          'machineCode': exchange.machineCode,
+          'employeeId': exchange.employeeId,
+          'employeeName': exchange.employeeName,
+          'cashPaidToCustomer': exchange.cashPaidToCustomer,
+          'bottlesCollected': exchange.bottlesCollected,
+        });
+      }
+    });
   }
 
   void reportMachineFault({
@@ -968,6 +1114,29 @@ class TrackerService extends ChangeNotifier {
       notifyListeners();
       ApiService.resolveMachineFault(stationId);
     }
+  }
+
+  Future<bool> resetDailyStationCounters() async {
+    final ok = await ApiService.resetDailyCounters(hrmsRole: currentHrmsRole);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (int i = 0; i < stations.length; i++) {
+        final s = stations[i];
+        stations[i] = s.copyWith(
+          todayBottlesReceived: 0,
+          todayBottlesPacked: 0,
+          todayCratesPacked: 0,
+          lastUpdatedTime: 'Ready for Shift',
+        );
+        await prefs.remove('stn_recv_${s.stationId}');
+        await prefs.remove('stn_pack_${s.stationId}');
+        await prefs.remove('stn_crates_${s.stationId}');
+      }
+      notifyListeners();
+    } catch (e) {
+      debugPrint('[TrackerService] resetDailyStationCounters error: $e');
+    }
+    return ok;
   }
 }
 

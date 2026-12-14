@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/localization/language_service.dart';
 import '../../data/services/tracker_service.dart';
@@ -35,6 +36,7 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
   // Machine Fault Controllers
   final _faultNotesCtrl = TextEditingController();
   String _selectedFaultType = 'Sensor Jam';
+  String? _faultPhotoName;
   final List<String> _faultOptions = [
     'Sensor Jam',
     'Bin Full / Stuck',
@@ -872,6 +874,29 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
                         prefixIcon: Icon(Icons.note_alt_outlined, size: 18),
                       ),
                     ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.camera_alt_outlined, size: 16),
+                          label: Text(_faultPhotoName == null ? 'Attach Fault Photo' : 'Photo Attached ✓', style: const TextStyle(fontSize: 12)),
+                          onPressed: () async {
+                            try {
+                              final picked = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 70);
+                              if (picked != null && mounted) {
+                                setState(() => _faultPhotoName = picked.name);
+                              }
+                            } catch (_) {}
+                          },
+                        ),
+                        if (_faultPhotoName != null) ...[
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(_faultPhotoName!, style: const TextStyle(fontSize: 11, color: Colors.teal), overflow: TextOverflow.ellipsis),
+                          ),
+                        ],
+                      ],
+                    ),
                     const SizedBox(height: 14),
                     Row(
                       children: [
@@ -881,12 +906,16 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
                             icon: const Icon(Icons.report_problem_outlined, size: 18),
                             label: const Text('Report Machine Fault'),
                             onPressed: () {
+                              final notesWithPhoto = _faultPhotoName != null
+                                  ? '${_faultNotesCtrl.text.trim()} [Photo: $_faultPhotoName]'.trim()
+                                  : _faultNotesCtrl.text;
                               tracker.reportMachineFault(
                                 stationId: tracker.activeStation.stationId,
                                 faultType: _selectedFaultType,
-                                notes: _faultNotesCtrl.text,
+                                notes: notesWithPhoto,
                               );
                               _faultNotesCtrl.clear();
+                              setState(() => _faultPhotoName = null);
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(content: Text('Fault reported to Admin: $_selectedFaultType'), backgroundColor: Colors.red.shade700),
                               );

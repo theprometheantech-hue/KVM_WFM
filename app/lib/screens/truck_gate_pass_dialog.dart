@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_colors.dart';
 import '../../data/models/onboarding_model.dart';
 
@@ -99,11 +101,25 @@ class TruckGatePassDialog extends StatelessWidget {
                       fit: BoxFit.scaleDown,
                       child: Text('Share PDF Pass', maxLines: 1),
                     ),
-                    onPressed: () {
-                      Navigator.pop(context);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Gate Pass PDF shared to Vendor Driver & Supervisor!')),
-                      );
+                    onPressed: () async {
+                      final passText = '''VENDOR GATE PASS (${record.loadingId}) - AUTHORIZED
+Origin: ${record.stationId} (${record.machineCode})
+Vendor: ${record.vendorName}
+Packages: ${record.packagesCount} Crates / Bags
+Total Bottles: ${record.totalBottlesLoaded} Bottles
+Truck No: ${record.truckVehicleNumber}
+Driver: ${record.driverName} (${record.driverMobile.isEmpty ? 'N/A' : record.driverMobile})
+Time: ${record.timestamp}
+Worker: ${record.employeeName} (${record.employeeId})''';
+                      await Clipboard.setData(ClipboardData(text: passText));
+                      final waUrl = Uri.parse('https://wa.me/?text=${Uri.encodeComponent(passText)}');
+                      await launchUrl(waUrl, mode: LaunchMode.externalApplication);
+                      if (context.mounted) {
+                        Navigator.pop(context);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Gate Pass copied & opened for sharing!')),
+                        );
+                      }
                     },
                   ),
                 ),

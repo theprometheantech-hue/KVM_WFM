@@ -133,6 +133,26 @@ class AppStrings {
       'en': 'No Staff / Absent',
       'ta': 'பணியாளர் இல்லை',
     },
+    'work_history': {
+      'en': 'Work History',
+      'ta': 'பணி வரலாறு',
+    },
+    'work_report_details': {
+      'en': 'Work Report Details',
+      'ta': 'பணி அறிக்கை விவரங்கள்',
+    },
+    'machine_fault_report': {
+      'en': '4. Machine Fault / Issue Report',
+      'ta': '4. இயந்திர கோளாறு புகார்',
+    },
+    'reset_daily_counters': {
+      'en': 'Reset Daily Counters',
+      'ta': 'தினசரி எண்ணிக்கையை மீட்டமை',
+    },
+    'export_csv': {
+      'en': 'Export CSV',
+      'ta': 'CSV ஏற்றுமதி',
+    },
     'bottles_packed': {
       'en': 'Bottles Packed',
       'ta': 'பேக் செய்த பாட்டில்கள்',

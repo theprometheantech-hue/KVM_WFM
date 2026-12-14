@@ -475,5 +475,35 @@ class ApiService {
       return false;
     }
   }
+
+  static Future<List<Map<String, dynamic>>?> fetchCashExchanges() async {
+    try {
+      final response = await http.get(Uri.parse('$baseUrl/cash/list')).timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data['success'] == true && data['exchanges'] != null) {
+          return List<Map<String, dynamic>>.from(data['exchanges']);
+        }
+      }
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  static Future<bool> resetDailyCounters({String hrmsRole = 'admin'}) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/fleet/reset-daily-counters'),
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Hrms-Role': hrmsRole,
+        },
+      ).timeout(const Duration(seconds: 10));
+      return response.statusCode == 200;
+    } catch (e) {
+      return false;
+    }
+  }
 }
 

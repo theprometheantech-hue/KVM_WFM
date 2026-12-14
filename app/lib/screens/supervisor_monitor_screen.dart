@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/localization/language_service.dart';
@@ -24,6 +26,7 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
   String _filter = 'All';
+  Timer? _autoRefreshTimer;
 
   @override
   void initState() {
@@ -31,10 +34,14 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
     tracker.addListener(_refreshState);
     LanguageService().addListener(_refreshState);
     tracker.syncWithCloud();
+    _autoRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      tracker.syncWithCloud();
+    });
   }
 
   @override
   void dispose() {
+    _autoRefreshTimer?.cancel();
     _searchCtrl.dispose();
     tracker.removeListener(_refreshState);
     LanguageService().removeListener(_refreshState);
@@ -1809,6 +1816,23 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
+                      if (currentLogs.isNotEmpty)
+                        IconButton(
+                          tooltip: tr('export_csv'),
+                          icon: const Icon(Icons.download_outlined, size: 20, color: AppColors.primary),
+                          onPressed: () async {
+                            final buf = StringBuffer('EntryType,CreatedAt,MachineCode,Bottles,Crates,VendorOrCash,Details\n');
+                            for (final l in currentLogs) {
+                              buf.writeln('"${l['entryType'] ?? ''}","${l['createdAt'] ?? ''}","${l['machineCode'] ?? ''}",${l['bottleCount'] ?? 0},${l['crateCount'] ?? 0},"${l['vendorName'] ?? ''}","${l['details'] ?? ''}"');
+                            }
+                            await Clipboard.setData(ClipboardData(text: buf.toString()));
+                            if (ctx.mounted) {
+                              ScaffoldMessenger.of(ctx).showSnackBar(
+                                const SnackBar(content: Text('CSV work report copied to clipboard!'), backgroundColor: Colors.green),
+                              );
+                            }
+                          },
+                        ),
                       IconButton(icon: const Icon(Icons.close, size: 20), onPressed: () => Navigator.pop(ctx)),
                     ],
                   ),
@@ -2120,14 +2144,15 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                                       ],
                                     ),
                                   ),
-                                  IconButton(
-                                    icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
-                                    tooltip: 'Remove Employee',
-                                    onPressed: () {
-                                      Navigator.pop(ctx);
-                                      _confirmDeleteEmployee(emp);
-                                    },
-                                  ),
+                                  if (!tracker.isSupervisorRestricted)
+                                    IconButton(
+                                      icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
+                                      tooltip: 'Remove Employee',
+                                      onPressed: () {
+                                        Navigator.pop(ctx);
+                                        _confirmDeleteEmployee(emp);
+                                      },
+                                    ),
                                 ],
                               ),
                               const SizedBox(height: 8),
@@ -2394,6 +2419,30 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                   Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminStaffManagementScreen()));
                 } else if (val == 'gate_pass') {
                   Navigator.push(context, MaterialPageRoute(builder: (_) => const GatePassHistoryScreen()));
+                } else if (val == 'reset_day') {
+                  showDialog(
+                    context: context,
+                    builder: (dCtx) => AlertDialog(
+                      title: const Text('Reset Today\'s Counters?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      content: const Text('This resets today\'s Received, Packed & Crates counters to 0 across all stations while keeping Work History intact.'),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(dCtx), child: const Text('Cancel')),
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.white),
+                          onPressed: () async {
+                            Navigator.pop(dCtx);
+                            final ok = await tracker.resetDailyStationCounters();
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(ok ? 'Daily counters reset cleanly!' : 'Reset locally.'), backgroundColor: Colors.green),
+                              );
+                            }
+                          },
+                          child: const Text('Reset Now'),
+                        ),
+                      ],
+                    ),
+                  );
                 } else if (val == 'logout') {
                   tracker.clearLoginSession();
                   Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const SimpleLoginScreen()), (route) => false);
@@ -2460,6 +2509,22 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                     ],
                   ),
                 ),
+                if (!tracker.isSupervisorRestricted)
+                  PopupMenuItem(
+                    value: 'reset_day',
+                    child: Row(
+                      children: [
+                        const Icon(Icons.restart_alt, color: Colors.orange, size: 20),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            tr('reset_daily_counters'),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 const PopupMenuDivider(),
                 PopupMenuItem(
                   value: 'logout',

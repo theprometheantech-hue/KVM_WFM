@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/localization/language_service.dart';
 import '../../data/models/onboarding_model.dart';
@@ -966,6 +967,23 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
+                      if (currentLogs.isNotEmpty)
+                        IconButton(
+                          tooltip: tr('export_csv'),
+                          icon: const Icon(Icons.download_outlined, size: 20, color: AppColors.primary),
+                          onPressed: () async {
+                            final buf = StringBuffer('EntryType,CreatedAt,MachineCode,Bottles,Crates,VendorOrCash,Details\n');
+                            for (final l in currentLogs) {
+                              buf.writeln('"${l['entryType'] ?? ''}","${l['createdAt'] ?? ''}","${l['machineCode'] ?? ''}",${l['bottleCount'] ?? 0},${l['crateCount'] ?? 0},"${l['vendorName'] ?? ''}","${l['details'] ?? ''}"');
+                            }
+                            await Clipboard.setData(ClipboardData(text: buf.toString()));
+                            if (ctx.mounted) {
+                              ScaffoldMessenger.of(ctx).showSnackBar(
+                                const SnackBar(content: Text('CSV work report copied to clipboard!'), backgroundColor: Colors.green),
+                              );
+                            }
+                          },
+                        ),
                       IconButton(icon: const Icon(Icons.close, size: 20), onPressed: () => Navigator.pop(ctx)),
                     ],
                   ),

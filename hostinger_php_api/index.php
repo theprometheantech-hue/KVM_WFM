@@ -4,7 +4,7 @@
 
 header("Access-Control-Allow-Origin: *");
 header("Access-Control-Allow-Methods: GET, POST, OPTIONS, PUT, DELETE");
-header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With");
+header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Hrms-Role");
 header("Content-Type: application/json; charset=UTF-8");
 
 // Handle CORS Preflight OPTIONS
@@ -65,6 +65,19 @@ function getJsonBody()
 {
     $input = file_get_contents('php://input');
     return json_decode($input, true) ?: [];
+}
+
+function getCallerHrmsRole()
+{
+    return strtolower(trim($_SERVER['HTTP_X_HRMS_ROLE'] ?? 'admin'));
+}
+
+function generateSessionToken($empId, $role)
+{
+    $secret = defined('DB_PASS') ? DB_PASS : 'kvm_wfm_secret';
+    $payload = base64_encode(json_encode(['sub' => $empId, 'role' => $role, 'iat' => time()]));
+    $sig = hash_hmac('sha256', $payload, $secret);
+    return "$payload.$sig";
 }
 
 // -------------------------------------------------------------
@@ -354,9 +367,14 @@ if (($uri === '/api/fleet/station/update' || $uri === '/fleet/station/update') &
     exit();
 }
 
-// 2C. Delete Station Location from Fleet
+// 2C. Delete Station Location from Fleet (Manager / Admin Only)
 // POST /api/fleet/station/delete
 if (($uri === '/api/fleet/station/delete' || $uri === '/fleet/station/delete') && ($method === 'POST' || $method === 'DELETE')) {
+    if (getCallerHrmsRole() === 'supervisor') {
+        http_response_code(403);
+        echo json_encode(['error' => 'Supervisors are not permitted to delete station locations']);
+        exit();
+    }
     $data = getJsonBody();
     $stationId = trim($data['stationId'] ?? '');
 
@@ -525,9 +543,14 @@ if (($uri === '/api/employee/verify' || $uri === '/employee/verify') && $method 
     exit();
 }
 
-// 5B. Delete / Remove Employee from System
+// 5B. Delete / Remove Employee from System (Manager / Admin Only)
 // POST /api/employee/delete
 if (($uri === '/api/employee/delete' || $uri === '/employee/delete') && ($method === 'POST' || $method === 'DELETE')) {
+    if (getCallerHrmsRole() === 'supervisor') {
+        http_response_code(403);
+        echo json_encode(['error' => 'Supervisors are not permitted to delete staff accounts']);
+        exit();
+    }
     $data = getJsonBody();
     $employeeId = trim($data['employeeId'] ?? '');
 
@@ -888,6 +911,62 @@ if (($uri === '/api/cash/exchange' || $uri === '/cash/exchange') && $method === 
             'success' => true,
             'exchangeId' => $exchangeId
         ]);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit();
+}
+
+// 10B. Fetch Cash Exchanges for Audit Float Reconciliation
+// GET /api/cash/list
+if (($uri === '/api/cash/list' || $uri === '/cash/list') && $method === 'GET') {
+    try {
+        $stmt = $pdo->query("SELECT exchange_id AS id, station_id AS stationId, machine_code AS machineCode, employee_id AS employeeId, employee_name AS employeeName, cash_paid_to_customer AS cashPaidToCustomer, bottles_collected AS bottlesCollected, is_deposited_into_machine AS isDepositedIntoMachine, is_digitally_reimbursed AS isDigitallyReimbursed, timestamp FROM cash_exchanges ORDER BY id DESC LIMIT 100");
+        echo json_encode(['success' => true, 'exchanges' => $stmt->fetchAll()]);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit();
+}
+
+// 10C. End-of-Day Reset Today's Station Counters (Manager / Admin Only)
+// POST /api/fleet/reset-daily-counters
+if (($uri === '/api/fleet/reset-daily-counters' || $uri === '/fleet/reset-daily-counters') && $method === 'POST') {
+    if (getCallerHrmsRole() === 'supervisor') {
+        http_response_code(403);
+        echo json_encode(['error' => 'Only Managers or Admins can reset daily counters']);
+        exit();
+    }
+    try {
+        $pdo->exec("UPDATE stations SET today_bottles_received = 0, today_bottles_packed = 0, today_crates_packed = 0, last_updated_time = 'Ready for Shift'");
+        echo json_encode(['success' => true, 'message' => 'Daily station counters reset cleanly. Historical logs preserved.']);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit();
+}
+
+// 10D. Authenticated Login Token Check
+// POST /api/auth/login
+if (($uri === '/api/auth/login' || $uri === '/auth/login') && $method === 'POST') {
+    $data = getJsonBody();
+    $identifier = trim($data['identifier'] ?? '');
+    $password = trim($data['password'] ?? '');
+    try {
+        $stmt = $pdo->prepare("SELECT employee_id, full_name, mobile_number, email, password, role, is_temporary_password, assigned_station_id, assigned_station_name FROM employees WHERE employee_id = ? OR mobile_number = ? OR email = ? LIMIT 1");
+        $stmt->execute([$identifier, $identifier, $identifier]);
+        $user = $stmt->fetch();
+        if ($user && ($user['password'] === $password || password_verify($password, $user['password']))) {
+            $token = generateSessionToken($user['employee_id'], $user['role']);
+            unset($user['password']);
+            echo json_encode(['success' => true, 'token' => $token, 'user' => $user]);
+        } else {
+            http_response_code(401);
+            echo json_encode(['success' => false, 'error' => 'Invalid credentials']);
+        }
     } catch (PDOException $e) {
         http_response_code(500);
         echo json_encode(['error' => $e->getMessage()]);
