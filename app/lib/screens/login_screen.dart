@@ -488,7 +488,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                 ),
                 const Center(
                   child: Text(
-                    'KVM WFM • Version 1.0.12',
+                    'KVM WFM • Version 1.0.13',
                     style: TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.w500),
                   ),
                 ),

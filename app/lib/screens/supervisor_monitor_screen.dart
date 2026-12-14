@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/localization/language_service.dart';
 import '../../data/models/onboarding_model.dart';
@@ -12,6 +11,7 @@ import 'gate_pass_history_screen.dart';
 import 'admin_staff_management_screen.dart';
 import 'cash_reconciliation_screen.dart';
 import 'location_details_modal.dart';
+import 'credentials_success_dialog.dart';
 import 'login_screen.dart';
 
 class SupervisorMonitorScreen extends StatefulWidget {
@@ -998,100 +998,7 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
   }
 
   void _showCredentialsModal(RegisteredEmployee emp) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.check_circle, color: Colors.green),
-            SizedBox(width: 8),
-            Text('Employee Created & Assigned!'),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Employee: ${emp.fullName}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            const SizedBox(height: 6),
-            Text('Station Assigned: ${emp.assignedStationName}', style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.w600)),
-            const Divider(height: 24),
-            const Text('Employee Login Credentials:', style: TextStyle(fontWeight: FontWeight.w600)),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.blue.shade50,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.blue.shade200),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Text('Employee ID: ', style: TextStyle(fontWeight: FontWeight.w600)),
-                      SelectableText(emp.employeeId, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.blueAccent)),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      const Text('Temp Password: ', style: TextStyle(fontWeight: FontWeight.w600)),
-                      SelectableText(emp.password, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.blueAccent)),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            const Text(
-              'Send these credentials directly to the employee:',
-              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    icon: const Icon(Icons.chat, size: 16, color: Colors.green),
-                    label: const Text('WhatsApp', style: TextStyle(fontSize: 12, color: Colors.green)),
-                    onPressed: () async {
-                      final msg = Uri.encodeComponent(
-                        'Welcome to KVM WFM, ${emp.fullName}!\nEmployee ID: ${emp.employeeId}\nTemp Password: ${emp.password}\nStation: ${emp.assignedStationName}',
-                      );
-                      final phone = emp.mobileNumber.replaceAll(RegExp(r'[^0-9]'), '');
-                      final url = Uri.parse('https://wa.me/${phone.length == 10 ? '91$phone' : phone}?text=$msg');
-                      await launchUrl(url, mode: LaunchMode.externalApplication);
-                    },
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    icon: const Icon(Icons.sms_outlined, size: 16, color: Colors.blue),
-                    label: const Text('SMS', style: TextStyle(fontSize: 12, color: Colors.blue)),
-                    onPressed: () async {
-                      final msg = Uri.encodeComponent(
-                        'KVM WFM Login - ID: ${emp.employeeId}, Pass: ${emp.password}, Station: ${emp.assignedStationName}',
-                      );
-                      final url = Uri.parse('sms:${emp.mobileNumber}?body=$msg');
-                      await launchUrl(url);
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-        actions: [
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Done'),
-          ),
-        ],
-      ),
-    );
+    CredentialsSuccessDialog.show(context, emp);
   }
 
   void _showAllLocationsModal() {
@@ -1958,87 +1865,109 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
   }
 
   void _showFaultHistoryModal() {
-    showDialog(
+    showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final logs = tracker.faultLogs;
-          return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            title: Row(
-              children: [
-                Icon(Icons.notifications_active, color: Colors.red.shade700),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text('Machine Fault History', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                ),
-                IconButton(icon: const Icon(Icons.close, size: 20), onPressed: () => Navigator.pop(ctx)),
-              ],
-            ),
-            content: SizedBox(
-              width: 420,
-              height: 360,
-              child: logs.isEmpty
-                  ? const Center(child: Text('No machine faults reported yet.', style: TextStyle(color: AppColors.textSecondary)))
-                  : ListView.separated(
-                      itemCount: logs.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 8),
-                      itemBuilder: (_, i) {
-                        final f = logs[i];
-                        final isOpen = f.status == 'OPEN';
-                        return Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: isOpen ? Colors.red.shade50 : Colors.green.shade50,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: isOpen ? Colors.red.shade200 : Colors.green.shade200),
+          return DraggableScrollableSheet(
+            initialChildSize: 0.72,
+            minChildSize: 0.45,
+            maxChildSize: 0.94,
+            expand: false,
+            builder: (_, scrollCtrl) => Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2))),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Icon(Icons.notifications_active, color: Colors.red.shade700),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text('Machine Fault History', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      ),
+                      IconButton(icon: const Icon(Icons.close, size: 20), onPressed: () => Navigator.pop(ctx)),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: logs.isEmpty
+                        ? const Center(child: Text('No machine faults reported yet.', style: TextStyle(color: AppColors.textSecondary)))
+                        : ListView.separated(
+                            controller: scrollCtrl,
+                            itemCount: logs.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 8),
+                            itemBuilder: (_, i) {
+                              final f = logs[i];
+                              final isOpen = f.status == 'OPEN';
+                              return Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: isOpen ? Colors.red.shade50 : Colors.green.shade50,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: isOpen ? Colors.red.shade200 : Colors.green.shade200),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            '${f.stationName} (${f.machineCode})',
+                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: isOpen ? Colors.red : Colors.green,
+                                            borderRadius: BorderRadius.circular(8),
+                                          ),
+                                          child: Text(f.status, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text('Fault: ${f.faultType}', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: isOpen ? Colors.red.shade900 : Colors.black87)),
+                                    if (f.notes.isNotEmpty) Text('Notes: ${f.notes}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                                    const SizedBox(height: 6),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            'By: ${f.reportedByName} (${f.reportedById}) • ${f.timestamp}',
+                                            style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        if (isOpen)
+                                          TextButton(
+                                            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                                            onPressed: () {
+                                              tracker.resolveMachineFault(f.stationId);
+                                              setModalState(() {});
+                                            },
+                                            child: const Text('Resolve', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      '${f.stationName} (${f.machineCode})',
-                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: isOpen ? Colors.red : Colors.green,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(f.status, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 4),
-                              Text('Fault: ${f.faultType}', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: isOpen ? Colors.red.shade900 : Colors.black87)),
-                              if (f.notes.isNotEmpty) Text('Notes: ${f.notes}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
-                              const SizedBox(height: 4),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text('By: ${f.reportedByName} (${f.reportedById}) • ${f.timestamp}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
-                                  if (isOpen)
-                                    TextButton(
-                                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-                                      onPressed: () {
-                                        tracker.resolveMachineFault(f.stationId);
-                                        setModalState(() {});
-                                      },
-                                      child: const Text('Resolve', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
+                  ),
+                ],
+              ),
             ),
           );
         },

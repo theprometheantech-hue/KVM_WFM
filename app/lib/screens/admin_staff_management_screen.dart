@@ -5,6 +5,7 @@ import '../../core/localization/language_service.dart';
 import '../../data/models/onboarding_model.dart';
 import '../../data/services/tracker_service.dart';
 import '../../data/services/api_service.dart';
+import 'credentials_success_dialog.dart';
 
 class AdminStaffManagementScreen extends StatefulWidget {
   const AdminStaffManagementScreen({super.key});
@@ -180,6 +181,7 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
     final stationNameCtrl = TextEditingController();
     final addressCtrl = TextEditingController();
     bool showMachineEditor = false;
+    String selectedRole = 'employee';
     String selectedStationId = tracker.stations.isNotEmpty ? tracker.stations.first.stationId : 'STN-001';
 
     showDialog(
@@ -253,6 +255,28 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                         hintText: 'e.g. ramesh@example.com',
                         prefixIcon: Icon(Icons.email_outlined),
                       ),
+                    ),
+                    const SizedBox(height: 16),
+                    DropdownButtonFormField<String>(
+                      value: selectedRole,
+                      decoration: InputDecoration(
+                        labelText: 'HRMS Role *',
+                        prefixIcon: const Icon(Icons.badge_outlined),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                      ),
+                      items: tracker.isSupervisorRestricted
+                          ? const [
+                              DropdownMenuItem(value: 'employee', child: Text('Employee (Field Operator)')),
+                            ]
+                          : const [
+                              DropdownMenuItem(value: 'employee', child: Text('Employee (Field Operator)')),
+                              DropdownMenuItem(value: 'supervisor', child: Text('Supervisor (Fleet Oversight)')),
+                              DropdownMenuItem(value: 'manager', child: Text('Manager (Full HRMS Control)')),
+                            ],
+                      onChanged: (val) {
+                        if (val != null) setDialogState(() => selectedRole = val);
+                      },
                     ),
                     const SizedBox(height: 16),
                     Row(
@@ -455,6 +479,7 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                     assignedStationName: targetStationName,
                     machineCode: targetMachineCode,
                     address: targetAddress,
+                    role: selectedRole,
                   );
 
                   // 3. Sync to Hostinger MySQL Database
@@ -466,6 +491,7 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                     assignedStationName: targetStationName,
                     machineCode: targetMachineCode,
                     address: targetAddress,
+                    role: selectedRole,
                   );
 
                   await tracker.syncWithCloud();
@@ -491,67 +517,7 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
   }
 
   void _showCredentialsDialog(RegisteredEmployee emp) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.check_circle, color: Colors.green),
-            const SizedBox(width: 8),
-            const Text('Employee Created & Assigned!'),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Employee: ${emp.fullName}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            const SizedBox(height: 6),
-            Text('Station Assigned: ${emp.assignedStationName}', style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.w600)),
-            const Divider(height: 24),
-            const Text('Employee Login Credentials:', style: TextStyle(fontWeight: FontWeight.w600)),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.blue.shade50,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.blue.shade200),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Text('Employee ID: ', style: TextStyle(fontWeight: FontWeight.w600)),
-                      SelectableText(emp.employeeId, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.blueAccent)),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      const Text('Temp Password: ', style: TextStyle(fontWeight: FontWeight.w600)),
-                      SelectableText(emp.password, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.blueAccent)),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            const Text(
-              'Hand over these credentials to the employee. They can log in immediately and will be prompted to set their personal password.',
-              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-            ),
-          ],
-        ),
-        actions: [
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Done'),
-          ),
-        ],
-      ),
-    );
+    CredentialsSuccessDialog.show(context, emp);
   }
 
   @override
