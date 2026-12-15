@@ -16,6 +16,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final _newPassCtrl = TextEditingController();
 
   bool _otpSent = false;
+  bool _obscureNewPass = true;
   String? _matchedEmployeeId;
 
   void _requestOtp() {
@@ -155,10 +156,18 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                           const SizedBox(height: 14),
                           TextField(
                             controller: _newPassCtrl,
-                            obscureText: true,
-                            decoration: const InputDecoration(
+                            obscureText: _obscureNewPass,
+                            decoration: InputDecoration(
                               labelText: 'Create New Password (3-Month Valid)',
-                              prefixIcon: Icon(Icons.lock),
+                              prefixIcon: const Icon(Icons.lock),
+                              suffixIcon: IconButton(
+                                tooltip: _obscureNewPass ? 'Show password' : 'Hide password',
+                                icon: Icon(
+                                  _obscureNewPass ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                                  size: 20,
+                                ),
+                                onPressed: () => setState(() => _obscureNewPass = !_obscureNewPass),
+                              ),
                             ),
                           ),
                           const SizedBox(height: 20),

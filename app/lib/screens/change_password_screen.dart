@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../data/services/tracker_service.dart';
-import 'employee_duty_screen.dart';
+import 'login_screen.dart';
 
 class ChangePasswordScreen extends StatefulWidget {
   final String employeeId;
@@ -24,6 +24,26 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
   final _confirmPassCtrl = TextEditingController();
 
   bool _isSaving = false;
+  bool _obscureOldPass = true;
+  bool _obscureNewPass = true;
+  bool _obscureConfirmPass = true;
+
+  InputDecoration _passwordDecoration({
+    required String label,
+    required IconData icon,
+    required bool obscured,
+    required VoidCallback onToggle,
+  }) {
+    return InputDecoration(
+      labelText: label,
+      prefixIcon: Icon(icon),
+      suffixIcon: IconButton(
+        tooltip: obscured ? 'Show password' : 'Hide password',
+        icon: Icon(obscured ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 20),
+        onPressed: onToggle,
+      ),
+    );
+  }
 
   Future<void> _updatePassword() async {
     if (_newPassCtrl.text.isEmpty || _confirmPassCtrl.text.isEmpty) {
@@ -50,18 +70,20 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     setState(() => _isSaving = true);
 
     await tracker.updatePasswordForEmployee(widget.employeeId, _newPassCtrl.text);
+    await tracker.clearLoginSession();
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Permanent password saved! Stored in database & valid for next 90 days.'),
+          content: Text('Permanent password saved! Please log in with your new password.'),
           backgroundColor: AppColors.success,
         ),
       );
 
-      Navigator.pushReplacement(
+      Navigator.pushAndRemoveUntil(
         context,
-        MaterialPageRoute(builder: (_) => const EmployeeDutyScreen()),
+        MaterialPageRoute(builder: (_) => const SimpleLoginScreen()),
+        (route) => false,
       );
     }
   }
@@ -110,23 +132,38 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                         if (!widget.isForcedFirstTime) ...[
                           TextField(
                             controller: _oldPassCtrl,
-                            obscureText: true,
-                            decoration: const InputDecoration(labelText: 'Current Password', prefixIcon: Icon(Icons.lock_outline)),
+                            obscureText: _obscureOldPass,
+                            decoration: _passwordDecoration(
+                              label: 'Current Password',
+                              icon: Icons.lock_outline,
+                              obscured: _obscureOldPass,
+                              onToggle: () => setState(() => _obscureOldPass = !_obscureOldPass),
+                            ),
                           ),
                           const SizedBox(height: 14),
                         ],
 
                         TextField(
                           controller: _newPassCtrl,
-                          obscureText: true,
-                          decoration: const InputDecoration(labelText: 'New Password (Min 6 chars)', prefixIcon: Icon(Icons.lock)),
+                          obscureText: _obscureNewPass,
+                          decoration: _passwordDecoration(
+                            label: 'New Password (Min 6 chars)',
+                            icon: Icons.lock,
+                            obscured: _obscureNewPass,
+                            onToggle: () => setState(() => _obscureNewPass = !_obscureNewPass),
+                          ),
                         ),
                         const SizedBox(height: 14),
 
                         TextField(
                           controller: _confirmPassCtrl,
-                          obscureText: true,
-                          decoration: const InputDecoration(labelText: 'Confirm New Password', prefixIcon: Icon(Icons.lock)),
+                          obscureText: _obscureConfirmPass,
+                          decoration: _passwordDecoration(
+                            label: 'Confirm New Password',
+                            icon: Icons.lock,
+                            obscured: _obscureConfirmPass,
+                            onToggle: () => setState(() => _obscureConfirmPass = !_obscureConfirmPass),
+                          ),
                         ),
                         const SizedBox(height: 22),
 
@@ -138,7 +175,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                                   width: 20,
                                   child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                                 )
-                              : const Text('Save Password & Enter App'),
+                              : const Text('Save Password & Return to Login'),
                         ),
                       ],
                     ),

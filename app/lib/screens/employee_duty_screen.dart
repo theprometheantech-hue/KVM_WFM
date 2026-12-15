@@ -300,7 +300,7 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
                 value: isDepositedInMachine,
                 activeColor: Colors.green.shade700,
                 title: const Text('Bottles Fed into Reverse Vending Machine', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                subtitle: const Text('Adds bottles to machine stock & inventory', style: TextStyle(fontSize: 11)),
+                subtitle: const Text('Tracked in Audit Float & Work History (already in machine total)', style: TextStyle(fontSize: 11)),
                 onChanged: (val) => setModalState(() => isDepositedInMachine = val ?? true),
               ),
               CheckboxListTile(

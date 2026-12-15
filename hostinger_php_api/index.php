@@ -896,9 +896,7 @@ if (($uri === '/api/cash/exchange' || $uri === '/cash/exchange') && $method === 
     try {
         $stmt = $pdo->prepare("INSERT INTO cash_exchanges (exchange_id, station_id, machine_code, employee_id, employee_name, cash_paid_to_customer, bottles_collected, is_deposited_into_machine, is_digitally_reimbursed, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, FALSE, ?)");
         $stmt->execute([$exchangeId, $stationId, $machineCode, $employeeId, $employeeName, $cashPaid, $bottles, $timestamp]);
-
-        $stnUpd = $pdo->prepare("UPDATE stations SET today_bottles_received = today_bottles_received + ? WHERE station_id = ? OR machine_code = ?");
-        $stnUpd->execute([$bottles, $stationId, $machineCode]);
+        // Cash-paid bottles are already counted in the machine counter (stations.today_bottles_received).
 
         $logId = "LOG-CSH-" . time() . "-" . rand(100, 999);
         $cashLabel = "Manual Cash: ₹" . number_format($cashPaid, 0, '.', '');

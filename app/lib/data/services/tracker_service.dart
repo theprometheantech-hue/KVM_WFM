@@ -999,17 +999,8 @@ class TrackerService extends ChangeNotifier {
   void recordCashExchange(ManualCashExchangeRecord exchange) {
     cashExchanges.insert(0, exchange);
 
-    // If deposited into machine, increment station's received bottle count
-    if (exchange.isDepositedIntoMachine) {
-      final idx = stations.indexWhere((s) => s.stationId == exchange.stationId);
-      if (idx != -1) {
-        final current = stations[idx];
-        stations[idx] = current.copyWith(
-          todayBottlesReceived: current.todayBottlesReceived + exchange.bottlesCollected,
-          lastUpdatedTime: 'Just now',
-        );
-      }
-    }
+    // Cash payout bottles are already part of the machine's counter (1. Bottles Received);
+    // do not add them again to todayBottlesReceived to prevent double-counting.
 
     // Add to shift timeline feed
     recentDutyLogs.insert(

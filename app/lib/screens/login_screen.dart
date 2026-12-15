@@ -19,6 +19,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
   final tracker = TrackerService();
   String _selectedRole = 'employee'; // 'employee' or 'admin'
   bool _rememberMe = true;
+  bool _obscurePassword = true;
 
   final _loginIdCtrl = TextEditingController(text: '');
   final _passwordCtrl = TextEditingController(text: '');
@@ -339,11 +340,19 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                         const SizedBox(height: 12),
                         TextField(
                           controller: _passwordCtrl,
-                          obscureText: true,
+                          obscureText: _obscurePassword,
                           decoration: InputDecoration(
                             labelText: isAdmin ? 'Admin Master Password' : tr('password'),
                             hintText: tr('password_hint'),
                             prefixIcon: const Icon(Icons.lock_outline, size: 20),
+                            suffixIcon: IconButton(
+                              tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+                              icon: Icon(
+                                _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                                size: 20,
+                              ),
+                              onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                            ),
                           ),
                           onSubmitted: (_) => _handleLogin(),
                         ),
@@ -488,7 +497,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                 ),
                 const Center(
                   child: Text(
-                    'KVM WFM • Version 1.0.13',
+                    'KVM WFM • Version 1.0.14',
                     style: TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.w500),
                   ),
                 ),
