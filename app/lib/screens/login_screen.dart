@@ -18,7 +18,7 @@ class SimpleLoginScreen extends StatefulWidget {
 class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
   final tracker = TrackerService();
   String _selectedRole = 'employee'; // 'employee' or 'admin'
-  bool _rememberMe = true;
+  bool _rememberMe = false;
   bool _obscurePassword = true;
 
   final _loginIdCtrl = TextEditingController(text: '');
@@ -29,16 +29,24 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
     super.initState();
     LanguageService().addListener(_onLangChange);
     tracker.loadSavedCredentials();
-    _loadRememberedId();
+    _loadRememberedCredentials();
   }
 
-  Future<void> _loadRememberedId() async {
-    final savedId = await tracker.getSavedLoginId();
-    if (savedId != null && savedId.isNotEmpty && mounted) {
-      setState(() {
-        _loginIdCtrl.text = savedId;
-      });
-    }
+  Future<void> _loadRememberedCredentials() async {
+    final creds = await tracker.getRememberedCredentials();
+    if (!mounted) return;
+    setState(() {
+      final remember = creds['rememberMe'] == true;
+      _rememberMe = remember;
+      if (remember) {
+        _selectedRole = creds['loginRole']?.toString() == 'admin' ? 'admin' : 'employee';
+        _loginIdCtrl.text = creds['loginId']?.toString() ?? '';
+        _passwordCtrl.text = creds['password']?.toString() ?? '';
+      } else {
+        _loginIdCtrl.clear();
+        _passwordCtrl.clear();
+      }
+    });
   }
 
   @override
@@ -82,8 +90,12 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
             userId: 'ADMIN-01',
             userName: 'System Administrator',
             rememberId: true,
+            loginIdentifier: id,
+            password: pass,
+            loginTab: 'admin',
           );
         } else {
+          await tracker.setRememberMeEnabled(false);
           tracker.currentRole = 'supervisor';
           tracker.activeEmployeeName = 'System Administrator';
           tracker.activeEmployeeId = 'ADMIN-01';
@@ -187,8 +199,12 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
             userName: emp.fullName,
             stationId: targetStationId,
             rememberId: true,
+            loginIdentifier: id,
+            password: pass,
+            loginTab: 'employee',
           );
         } else {
+          await tracker.setRememberMeEnabled(false);
           tracker.currentRole = 'employee';
           tracker.activeEmployeeName = emp.fullName;
           tracker.activeEmployeeId = emp.employeeId;
@@ -368,18 +384,26 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                                 activeColor: isAdmin ? Colors.blueGrey.shade900 : AppColors.primary,
                                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                 onChanged: (val) {
+                                  final nextVal = val ?? false;
                                   setState(() {
-                                    _rememberMe = val ?? true;
+                                    _rememberMe = nextVal;
                                   });
+                                  if (!nextVal) {
+                                    tracker.setRememberMeEnabled(false);
+                                  }
                                 },
                               ),
                             ),
                             const SizedBox(width: 8),
                             InkWell(
                               onTap: () {
+                                final nextVal = !_rememberMe;
                                 setState(() {
-                                  _rememberMe = !_rememberMe;
+                                  _rememberMe = nextVal;
                                 });
+                                if (!nextVal) {
+                                  tracker.setRememberMeEnabled(false);
+                                }
                               },
                               child: const Text(
                                 'Remember Me',
@@ -497,7 +521,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                 ),
                 const Center(
                   child: Text(
-                    'KVM WFM • Version 1.0.14',
+                    'KVM WFM • Version 1.0.15',
                     style: TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.w500),
                   ),
                 ),

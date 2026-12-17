@@ -181,6 +181,7 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
     final stationNameCtrl = TextEditingController();
     final addressCtrl = TextEditingController();
     bool showMachineEditor = false;
+    bool isSaving = false;
     String selectedRole = 'employee';
     String selectedStationId = tracker.stations.isNotEmpty ? tracker.stations.first.stationId : 'STN-001';
 
@@ -427,13 +428,19 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.pop(dialogCtx),
+                onPressed: isSaving ? null : () => Navigator.pop(dialogCtx),
                 child: const Text('Cancel'),
               ),
               ElevatedButton.icon(
-                icon: const Icon(Icons.check_circle_outline, size: 18),
-                label: const Text('Provision & Assign'),
-                onPressed: () async {
+                icon: isSaving
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Icon(Icons.check_circle_outline, size: 18),
+                label: Text(isSaving ? 'Saving...' : 'Provision & Assign'),
+                onPressed: isSaving ? null : () async {
                   final name = nameCtrl.text.trim();
                   final mobile = mobileCtrl.text.trim();
                   final email = emailCtrl.text.trim();
@@ -445,6 +452,19 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                     return;
                   }
 
+                  final dupEmp = tracker.findDuplicateByMobile(mobile);
+                  if (dupEmp != null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Mobile number already registered to ${dupEmp.fullName} (${dupEmp.employeeId}).'),
+                        backgroundColor: Colors.redAccent,
+                      ),
+                    );
+                    return;
+                  }
+
+                  setDialogState(() => isSaving = true);
+
                   final targetStationName = stationNameCtrl.text.trim().isNotEmpty
                       ? stationNameCtrl.text.trim()
                       : selectedStation.stationName;
@@ -453,36 +473,7 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                       : selectedStation.machineCode;
                   final targetAddress = addressCtrl.text.trim();
 
-                  Navigator.pop(dialogCtx);
-
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Saving employee $name and machine details to Hostinger...')),
-                  );
-
-                  // 1. Update machine details if customized
-                  if (showMachineEditor) {
-                    await tracker.updateStationDetails(
-                      stationId: selectedStationId,
-                      stationName: targetStationName,
-                      machineCode: targetMachineCode,
-                      address: targetAddress,
-                      employeeName: name,
-                    );
-                  }
-
-                  // 2. Add employee in local TrackerService (assigns station & notifies)
-                  final createdEmp = tracker.addEmployeeByAdmin(
-                    fullName: name,
-                    mobileNumber: mobile,
-                    email: email,
-                    assignedStationId: selectedStationId,
-                    assignedStationName: targetStationName,
-                    machineCode: targetMachineCode,
-                    address: targetAddress,
-                    role: selectedRole,
-                  );
-
-                  // 3. Sync to Hostinger MySQL Database
+                  // 1. Provision in Hostinger MySQL first so client & DB share the exact same ID
                   final apiRes = await ApiService.adminAddEmployee(
                     fullName: name,
                     mobileNumber: mobile,
@@ -494,19 +485,65 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                     role: selectedRole,
                   );
 
+                  if (apiRes != null && apiRes['duplicate'] == true) {
+                    if (dialogCtx.mounted) {
+                      setDialogState(() => isSaving = false);
+                    }
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('${apiRes['error'] ?? 'Employee with this mobile already exists.'}'),
+                          backgroundColor: Colors.redAccent,
+                        ),
+                      );
+                    }
+                    return;
+                  }
+
+                  final serverEmp = apiRes?['employee'] as Map<String, dynamic>?;
+                  final serverEmpId = serverEmp?['employeeId']?.toString();
+                  final serverTempPass = serverEmp?['temporaryPassword']?.toString();
+
+                  // 2. Save locally using the authoritative backend ID
+                  final createdEmp = tracker.addEmployeeByAdmin(
+                    fullName: name,
+                    mobileNumber: mobile,
+                    email: email,
+                    assignedStationId: selectedStationId,
+                    assignedStationName: targetStationName,
+                    machineCode: targetMachineCode,
+                    address: targetAddress,
+                    role: selectedRole,
+                    serverEmployeeId: serverEmpId,
+                    serverTempPassword: serverTempPass,
+                  );
+
+                  // 3. Persist machine details if customized
+                  if (showMachineEditor) {
+                    await tracker.updateStationDetails(
+                      stationId: selectedStationId,
+                      stationName: targetStationName,
+                      machineCode: targetMachineCode,
+                      address: targetAddress,
+                      employeeId: createdEmp.employeeId,
+                      employeeName: name,
+                    );
+                  }
+
                   await tracker.syncWithCloud();
+                  if (dialogCtx.mounted) Navigator.pop(dialogCtx);
                   if (mounted) setState(() {});
 
-                  if (apiRes != null && apiRes['success'] == true) {
+                  if (apiRes != null && apiRes['success'] == true && mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
-                        content: Text('Employee $name & machine saved to Hostinger MySQL!'),
+                        content: Text('Employee $name (${createdEmp.employeeId}) saved to Hostinger MySQL!'),
                         backgroundColor: Colors.green,
                       ),
                     );
                   }
 
-                  _showCredentialsDialog(createdEmp);
+                  if (mounted) _showCredentialsDialog(createdEmp);
                 },
               ),
             ],
@@ -1151,9 +1188,17 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                 value: targetStationId,
                 isExpanded: true,
                 items: tracker.stations.map((stn) {
+                  final isCurrent = stn.stationId == emp.assignedStationId;
                   return DropdownMenuItem<String>(
                     value: stn.stationId,
-                    child: Text(stn.stationName, style: const TextStyle(fontSize: 13)),
+                    child: Text(
+                      isCurrent ? '${stn.stationName} (Current)' : stn.stationName,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
+                        color: isCurrent ? Colors.grey.shade600 : Colors.black87,
+                      ),
+                    ),
                   );
                 }).toList(),
                 onChanged: (val) {
@@ -1172,38 +1217,34 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
             ElevatedButton(
               onPressed: () async {
                 final stn = tracker.stations.firstWhere((s) => s.stationId == targetStationId);
+                Navigator.pop(dialogCtx);
+
+                // Use tracker.updateStationDetails so previous station & local prefs overrides are cleared 1-to-1
+                await tracker.updateStationDetails(
+                  stationId: targetStationId,
+                  stationName: stn.stationName,
+                  machineCode: stn.machineCode,
+                  address: stn.address,
+                  employeeId: emp.employeeId,
+                  employeeName: emp.fullName,
+                );
                 tracker.assignEmployeeToStation(
                   empId: emp.employeeId,
                   empName: emp.fullName,
                   stationId: targetStationId,
                 );
-                final idx = tracker.registeredEmployees.indexWhere((e) => e.employeeId == emp.employeeId);
-                if (idx != -1) {
-                  tracker.registeredEmployees[idx] = emp.copyWith(
-                    assignedStationId: targetStationId,
-                    assignedStationName: stn.stationName,
-                  );
-                }
-                Navigator.pop(dialogCtx);
-                setState(() {});
 
-                // Sync to Hostinger Cloud
-                await ApiService.updateStationDetails(
-                  stationId: targetStationId,
-                  stationName: stn.stationName,
-                  machineCode: stn.machineCode,
-                  employeeId: emp.employeeId,
-                  employeeName: emp.fullName,
-                );
                 await tracker.syncWithCloud();
                 if (mounted) setState(() {});
 
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('${emp.fullName} reassigned to ${stn.stationName} (Synced to Cloud)'),
-                    backgroundColor: Colors.green,
-                  ),
-                );
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('${emp.fullName} reassigned to ${stn.stationName} (Previous location cleared)'),
+                      backgroundColor: Colors.green,
+                    ),
+                  );
+                }
               },
               child: const Text('Reassign'),
             ),

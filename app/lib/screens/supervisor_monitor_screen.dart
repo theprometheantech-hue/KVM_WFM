@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/localization/language_service.dart';
+import '../../core/utils/app_helpers.dart';
 import '../../data/models/onboarding_model.dart';
 import '../../data/models/duty_log_model.dart';
 import '../../data/services/tracker_service.dart';
@@ -432,6 +433,17 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                                 return;
                               }
 
+                              final dupEmp = tracker.findDuplicateByMobile(mobile);
+                              if (dupEmp != null) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('Mobile number already registered to ${dupEmp.fullName} (${dupEmp.employeeId}).'),
+                                    backgroundColor: Colors.redAccent,
+                                  ),
+                                );
+                                return;
+                              }
+
                               setModalState(() => isSaving = true);
 
                               final targetStationName = stationNameCtrl.text.trim().isNotEmpty
@@ -441,27 +453,6 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                                   ? machineCodeCtrl.text.trim()
                                   : selectedStation.machineCode;
                               final targetAddress = addressCtrl.text.trim();
-
-                              if (showMachineEditor) {
-                                await tracker.updateStationDetails(
-                                  stationId: selectedStationId,
-                                  stationName: targetStationName,
-                                  machineCode: targetMachineCode,
-                                  address: targetAddress,
-                                  employeeName: name,
-                                );
-                              }
-
-                              final createdEmp = tracker.addEmployeeByAdmin(
-                                fullName: name,
-                                mobileNumber: mobile,
-                                email: email,
-                                assignedStationId: selectedStationId,
-                                assignedStationName: targetStationName,
-                                machineCode: targetMachineCode,
-                                address: targetAddress,
-                                role: selectedRole,
-                              );
 
                               final apiRes = await ApiService.adminAddEmployee(
                                 fullName: name,
@@ -474,21 +465,62 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                                 role: selectedRole,
                               );
 
+                              if (apiRes != null && apiRes['duplicate'] == true) {
+                                if (ctx.mounted) setModalState(() => isSaving = false);
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text('${apiRes['error'] ?? 'Employee with this mobile already exists.'}'),
+                                      backgroundColor: Colors.redAccent,
+                                    ),
+                                  );
+                                }
+                                return;
+                              }
+
+                              final serverEmp = apiRes?['employee'] as Map<String, dynamic>?;
+                              final serverEmpId = serverEmp?['employeeId']?.toString();
+                              final serverTempPass = serverEmp?['temporaryPassword']?.toString();
+
+                              final createdEmp = tracker.addEmployeeByAdmin(
+                                fullName: name,
+                                mobileNumber: mobile,
+                                email: email,
+                                assignedStationId: selectedStationId,
+                                assignedStationName: targetStationName,
+                                machineCode: targetMachineCode,
+                                address: targetAddress,
+                                role: selectedRole,
+                                serverEmployeeId: serverEmpId,
+                                serverTempPassword: serverTempPass,
+                              );
+
+                              if (showMachineEditor) {
+                                await tracker.updateStationDetails(
+                                  stationId: selectedStationId,
+                                  stationName: targetStationName,
+                                  machineCode: targetMachineCode,
+                                  address: targetAddress,
+                                  employeeId: createdEmp.employeeId,
+                                  employeeName: name,
+                                );
+                              }
+
                               await tracker.syncWithCloud();
                               if (mounted) setState(() {});
 
-                              Navigator.pop(ctx);
+                              if (ctx.mounted) Navigator.pop(ctx);
 
-                              if (apiRes != null && apiRes['success'] == true) {
+                              if (apiRes != null && apiRes['success'] == true && mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
-                                    content: Text('Employee $name & machine saved to Hostinger MySQL!'),
+                                    content: Text('Employee $name (${createdEmp.employeeId}) saved to Hostinger MySQL!'),
                                     backgroundColor: Colors.green,
                                   ),
                                 );
                               }
 
-                              _showCredentialsModal(createdEmp);
+                              if (mounted) _showCredentialsModal(createdEmp);
                             },
                           ),
                         ),
@@ -1017,67 +1049,90 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(color: Colors.blue.shade50, borderRadius: BorderRadius.circular(10)),
-                            child: const Icon(Icons.location_on, color: AppColors.primary, size: 24),
-                          ),
-                          const SizedBox(width: 12),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${tr('locations')} (${stns.length} Total)',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Manage fleet stations: Add, edit names, or delete units.',
-                                style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
-                              ),
-                            ],
-                          ),
-                        ],
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(color: Colors.blue.shade50, borderRadius: BorderRadius.circular(10)),
+                        child: const Icon(Icons.location_on, color: AppColors.primary, size: 22),
                       ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.teal.shade800,
-                              side: BorderSide(color: Colors.teal.shade400),
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${tr('locations')} (${stns.length} Total)',
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            icon: const Icon(Icons.add_location_alt, size: 15),
-                            label: Text(tr('add_location'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                            onPressed: () {
-                              Navigator.pop(ctx);
-                              _showAddLocationModal();
-                            },
-                          ),
-                          const SizedBox(width: 8),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.green.shade700,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Manage fleet stations: Add, edit names, or delete units.',
+                              style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
                             ),
-                            icon: const Icon(Icons.person_add, size: 15),
-                            label: Text(tr('add_employee'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                            onPressed: () {
-                              Navigator.pop(ctx);
-                              _showAddEmployeeModal();
-                            },
-                          ),
-                        ],
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close',
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.pop(ctx),
                       ),
                     ],
                   ),
-                  const Divider(height: 24),
+                  const SizedBox(height: 12),
+                  LayoutBuilder(
+                    builder: (btnCtx, constraints) {
+                      final addLocBtn = OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.teal.shade800,
+                          side: BorderSide(color: Colors.teal.shade400),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                        ),
+                        icon: const Icon(Icons.add_location_alt, size: 16),
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(tr('add_location'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                        ),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _showAddLocationModal();
+                        },
+                      );
+                      final addEmpBtn = ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.green.shade700,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                        ),
+                        icon: const Icon(Icons.person_add, size: 16),
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(tr('add_employee'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                        ),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _showAddEmployeeModal();
+                        },
+                      );
+                      if (constraints.maxWidth < 520) {
+                        return Row(
+                          children: [
+                            Expanded(child: addLocBtn),
+                            const SizedBox(width: 10),
+                            Expanded(child: addEmpBtn),
+                          ],
+                        );
+                      }
+                      return Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        children: [addLocBtn, addEmpBtn],
+                      );
+                    },
+                  ),
+                  const Divider(height: 20),
                   Expanded(
                     child: ListView.separated(
                       itemCount: stns.length,
@@ -1666,6 +1721,16 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
     List<Map<String, dynamic>>? logs;
     bool isLoading = true;
 
+    String effectiveEmpId = stn.employeeId.trim();
+    if (effectiveEmpId.isEmpty && stn.employeeName.trim().isNotEmpty) {
+      final matched = tracker.registeredEmployees.where(
+        (e) => e.fullName.trim().toLowerCase() == stn.employeeName.trim().toLowerCase(),
+      );
+      if (matched.isNotEmpty) {
+        effectiveEmpId = matched.first.employeeId;
+      }
+    }
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -1674,7 +1739,7 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
         builder: (ctx, setModalState) {
           if (isLoading && logs == null) {
             ApiService.fetchEmployeeWorkTracks(
-              employeeId: stn.employeeId,
+              employeeId: effectiveEmpId,
               period: selectedPeriod,
               startDate: customStart,
               endDate: customEnd,
@@ -1718,7 +1783,7 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          '${stn.employeeName} (${stn.employeeId})',
+                          effectiveEmpId.isNotEmpty ? '${stn.employeeName} ($effectiveEmpId)' : stn.employeeName,
                           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -1728,9 +1793,10 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                           tooltip: tr('export_csv'),
                           icon: const Icon(Icons.download_outlined, size: 20, color: AppColors.primary),
                           onPressed: () async {
-                            final buf = StringBuffer('EntryType,CreatedAt,MachineCode,Bottles,Crates,VendorOrCash,Details\n');
+                            final buf = StringBuffer('EntryType,CreatedAtIST,MachineCode,Bottles,Crates,VendorOrCash,Details\n');
                             for (final l in currentLogs) {
-                              buf.writeln('"${l['entryType'] ?? ''}","${l['createdAt'] ?? ''}","${l['machineCode'] ?? ''}",${l['bottleCount'] ?? 0},${l['crateCount'] ?? 0},"${l['vendorName'] ?? ''}","${l['details'] ?? ''}"');
+                              final istTime = formatIstTimestamp(l['createdAt']?.toString());
+                              buf.writeln('"${l['entryType'] ?? ''}","$istTime","${l['machineCode'] ?? ''}",${l['bottleCount'] ?? 0},${l['crateCount'] ?? 0},"${l['vendorName'] ?? ''}","${l['details'] ?? ''}"');
                             }
                             await Clipboard.setData(ClipboardData(text: buf.toString()));
                             if (ctx.mounted) {
@@ -1838,7 +1904,7 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                                             ),
                                             const SizedBox(width: 8),
                                             Text(
-                                              '${l['createdAt'] ?? ''}',
+                                              formatIstTimestamp(l['createdAt']?.toString()),
                                               style: const TextStyle(fontSize: 10, color: AppColors.textSecondary),
                                             ),
                                           ],
@@ -2373,8 +2439,11 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                     ),
                   );
                 } else if (val == 'logout') {
-                  tracker.clearLoginSession();
-                  Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const SimpleLoginScreen()), (route) => false);
+                  confirmAndLogout(
+                    context: context,
+                    tracker: tracker,
+                    loginScreenBuilder: () => const SimpleLoginScreen(),
+                  );
                 }
               },
               itemBuilder: (ctx) => [
@@ -2513,11 +2582,10 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
               icon: const Icon(Icons.logout, color: Colors.redAccent),
               tooltip: tr('logout'),
               onPressed: () {
-                tracker.clearLoginSession();
-                Navigator.pushAndRemoveUntil(
-                  context,
-                  MaterialPageRoute(builder: (_) => const SimpleLoginScreen()),
-                  (route) => false,
+                confirmAndLogout(
+                  context: context,
+                  tracker: tracker,
+                  loginScreenBuilder: () => const SimpleLoginScreen(),
                 );
               },
             ),

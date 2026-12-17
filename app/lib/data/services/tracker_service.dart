@@ -62,14 +62,17 @@ class TrackerService extends ChangeNotifier {
   }
 
   // ==========================================
-  // Session Persistence & Auto-Login
+  // Session Persistence, Remember Me & Auto-Login
   // ==========================================
   Future<void> saveLoginSession({
     required String role,
     required String userId,
     required String userName,
     String? stationId,
-    bool rememberId = true,
+    bool rememberId = false,
+    String? loginIdentifier,
+    String? password,
+    String? loginTab,
   }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -80,9 +83,25 @@ class TrackerService extends ChangeNotifier {
       if (stationId != null && stationId.isNotEmpty) {
         await prefs.setString('auth_station_id', stationId);
       }
+
+      await prefs.setBool('remember_me', rememberId);
       if (rememberId) {
-        await prefs.setString('saved_login_id', userId);
+        final effectiveLoginId = (loginIdentifier != null && loginIdentifier.trim().isNotEmpty)
+            ? loginIdentifier.trim()
+            : userId;
+        await prefs.setString('saved_login_id', effectiveLoginId);
+        if (password != null && password.isNotEmpty) {
+          await prefs.setString('saved_login_password', password);
+        }
+        if (loginTab != null && loginTab.isNotEmpty) {
+          await prefs.setString('saved_login_role', loginTab);
+        }
+      } else {
+        await prefs.remove('saved_login_id');
+        await prefs.remove('saved_login_password');
+        await prefs.remove('saved_login_role');
       }
+
       currentRole = role;
       activeEmployeeId = userId;
       activeEmployeeName = userName;
@@ -103,12 +122,54 @@ class TrackerService extends ChangeNotifier {
       await prefs.remove('auth_user_id');
       await prefs.remove('auth_user_name');
       await prefs.remove('auth_station_id');
+
+      // Ensure remembered credentials are cleared if Remember Me is disabled
+      final rememberMe = prefs.getBool('remember_me') ?? false;
+      if (!rememberMe) {
+        await prefs.remove('saved_login_id');
+        await prefs.remove('saved_login_password');
+        await prefs.remove('saved_login_role');
+      }
+
       currentRole = 'supervisor';
       activeEmployeeId = '';
       activeEmployeeName = '';
       notifyListeners();
     } catch (e) {
       debugPrint('[TrackerService] clearLoginSession error: $e');
+    }
+  }
+
+  Future<void> setRememberMeEnabled(bool enabled) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('remember_me', enabled);
+      if (!enabled) {
+        await prefs.remove('saved_login_id');
+        await prefs.remove('saved_login_password');
+        await prefs.remove('saved_login_role');
+      }
+    } catch (_) {}
+  }
+
+  Future<Map<String, dynamic>> getRememberedCredentials() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final remember = prefs.getBool('remember_me') ?? false;
+      if (!remember) {
+        await prefs.remove('saved_login_id');
+        await prefs.remove('saved_login_password');
+        await prefs.remove('saved_login_role');
+        return {'rememberMe': false, 'loginId': '', 'password': '', 'loginRole': 'employee'};
+      }
+      return {
+        'rememberMe': true,
+        'loginId': prefs.getString('saved_login_id') ?? '',
+        'password': prefs.getString('saved_login_password') ?? '',
+        'loginRole': prefs.getString('saved_login_role') ?? 'employee',
+      };
+    } catch (_) {
+      return {'rememberMe': false, 'loginId': '', 'password': '', 'loginRole': 'employee'};
     }
   }
 
@@ -338,7 +399,21 @@ class TrackerService extends ChangeNotifier {
           if (existingIdx != -1) {
             registeredEmployees[existingIdx] = regEmp;
           } else {
-            registeredEmployees.insert(0, regEmp);
+            // Also deduplicate any local record sharing the same normalized mobile number
+            final normAppMobile = (app['mobileNumber'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
+            final mobileDupIdx = normAppMobile.isEmpty
+                ? -1
+                : registeredEmployees.indexWhere((e) {
+                    final exNorm = e.mobileNumber.replaceAll(RegExp(r'\D'), '');
+                    return exNorm == normAppMobile ||
+                        (exNorm.length >= 10 && normAppMobile.length >= 10 &&
+                            exNorm.substring(exNorm.length - 10) == normAppMobile.substring(normAppMobile.length - 10));
+                  });
+            if (mobileDupIdx != -1) {
+              registeredEmployees[mobileDupIdx] = regEmp;
+            } else {
+              registeredEmployees.insert(0, regEmp);
+            }
           }
         }
       }
@@ -506,10 +581,62 @@ class TrackerService extends ChangeNotifier {
     notifyListeners();
   }
 
+  String _normDigits(String raw) {
+    var d = raw.replaceAll(RegExp(r'\D'), '');
+    if (d.length > 10 && d.startsWith('91')) d = d.substring(2);
+    return d;
+  }
+
+  RegisteredEmployee? findDuplicateByMobile(String mobile) {
+    final norm = _normDigits(mobile);
+    if (norm.isEmpty) return null;
+    for (final e in registeredEmployees) {
+      if (e.employeeId == 'ADMIN-01') continue;
+      if (_normDigits(e.mobileNumber) == norm) return e;
+    }
+    return null;
+  }
+
+  Future<void> _clearEmployeeFromOtherStationsLocal(String empId, String targetStationId) async {
+    if (empId.isEmpty) return;
+    final clearedStationIds = <String>[];
+    for (int i = 0; i < stations.length; i++) {
+      if (stations[i].stationId != targetStationId && stations[i].employeeId == empId) {
+        clearedStationIds.add(stations[i].stationId);
+        stations[i] = stations[i].copyWith(
+          employeeName: 'Unassigned',
+          employeeId: '',
+          isPresent: false,
+        );
+      }
+    }
+    for (int i = 0; i < registeredEmployees.length; i++) {
+      final emp = registeredEmployees[i];
+      if (emp.employeeId != empId && emp.assignedStationId == targetStationId) {
+        registeredEmployees[i] = emp.copyWith(
+          assignedStationId: null,
+          assignedStationName: 'Unassigned',
+        );
+      }
+    }
+    if (clearedStationIds.isNotEmpty) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        for (final oldId in clearedStationIds) {
+          await prefs.setString('stn_emp_id_$oldId', '');
+          await prefs.setString('stn_emp_name_$oldId', 'Unassigned');
+        }
+      } catch (_) {}
+    }
+  }
+
   void assignEmployeeToStation({required String empId, required String empName, required String stationId}) {
     activeEmployeeId = empId;
     activeEmployeeName = empName;
     activeStationId = stationId;
+
+    // 1-to-1 cleanup: remove this employee from any previous station
+    _clearEmployeeFromOtherStationsLocal(empId, stationId);
 
     final idx = stations.indexWhere((s) => s.stationId == stationId);
     if (idx != -1) {
@@ -619,17 +746,32 @@ class TrackerService extends ChangeNotifier {
     String? machineCode,
     String? address,
     String role = 'employee',
+    String? serverEmployeeId,
+    String? serverTempPassword,
   }) {
     final prefix = role == 'manager' ? 'MGR-' : (role == 'supervisor' ? 'SUP-' : 'EMP-');
-    final empCount = registeredEmployees.length;
-    final generatedId = '$prefix${(101 + empCount).toString()}';
-    final generatedTempPassword = 'Kvm@${DateTime.now().year}';
+    String generatedId;
+    if (serverEmployeeId != null && serverEmployeeId.trim().isNotEmpty) {
+      generatedId = serverEmployeeId.trim();
+    } else {
+      int maxNum = 100;
+      for (final e in registeredEmployees) {
+        if (e.employeeId.startsWith(prefix)) {
+          final numPart = int.tryParse(e.employeeId.substring(prefix.length).replaceAll(RegExp(r'\D'), '')) ?? 0;
+          if (numPart > maxNum) maxNum = numPart;
+        }
+      }
+      generatedId = '$prefix${maxNum + 1}';
+    }
+    final generatedTempPassword = (serverTempPassword != null && serverTempPassword.isNotEmpty)
+        ? serverTempPassword
+        : 'Kvm@${DateTime.now().year}';
 
     final newEmployee = RegisteredEmployee(
       employeeId: generatedId,
       fullName: fullName.trim(),
       mobileNumber: mobileNumber.trim(),
-      email: email.trim().isEmpty ? '$generatedId@kvm.com' : email.trim(),
+      email: email.trim().isEmpty ? '${generatedId.toLowerCase()}@kvm.com' : email.trim(),
       assignedStationId: assignedStationId,
       assignedStationName: assignedStationName,
       password: generatedTempPassword,
@@ -639,9 +781,13 @@ class TrackerService extends ChangeNotifier {
       registeredAt: DateTime.now(),
     );
 
+    final normNewMobile = _normDigits(mobileNumber);
+    registeredEmployees.removeWhere((e) =>
+        e.employeeId == generatedId || (normNewMobile.isNotEmpty && _normDigits(e.mobileNumber) == normNewMobile));
     registeredEmployees.insert(0, newEmployee);
 
-    // Update the station's assigned worker and machine code if customized
+    // Clear previous assignments at destination station and update station's assigned worker
+    _clearEmployeeFromOtherStationsLocal(generatedId, assignedStationId);
     final idx = stations.indexWhere((s) => s.stationId == assignedStationId);
     if (idx != -1) {
       final current = stations[idx];
@@ -672,7 +818,8 @@ class TrackerService extends ChangeNotifier {
     final cleanEmpId = (employeeId != null && employeeId.isNotEmpty && employeeId != 'Unassigned') ? employeeId : '';
     final cleanEmpName = (employeeName != null && employeeName.isNotEmpty && employeeName != 'Unassigned') ? employeeName : 'Unassigned';
 
-    // 1. Update in-memory stations list
+    // 1. Update in-memory stations list and enforce 1-to-1 employee assignment
+    await _clearEmployeeFromOtherStationsLocal(cleanEmpId, stationId);
     final idx = stations.indexWhere((s) => s.stationId == stationId);
     if (idx != -1) {
       final current = stations[idx];
@@ -684,6 +831,15 @@ class TrackerService extends ChangeNotifier {
         employeeName: cleanEmpName,
         lastUpdatedTime: 'Machine Updated',
       );
+      if (cleanEmpId.isNotEmpty) {
+        final empIdx = registeredEmployees.indexWhere((e) => e.employeeId == cleanEmpId);
+        if (empIdx != -1) {
+          registeredEmployees[empIdx] = registeredEmployees[empIdx].copyWith(
+            assignedStationId: stationId,
+            assignedStationName: cleanName,
+          );
+        }
+      }
       notifyListeners();
     }
 

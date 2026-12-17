@@ -1,6 +1,7 @@
 <?php
 // KVM Workforce Tracker - Hostinger Native PHP REST API
 // Zero Node.js required - runs on Apache / LiteSpeed natively
+date_default_timezone_set('Asia/Kolkata');
 
 header("Access-Control-Allow-Origin: *");
 header("Access-Control-Allow-Methods: GET, POST, OPTIONS, PUT, DELETE");
@@ -15,7 +16,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 
 require_once __DIR__ . '/config.php';
 
+function setMysqlIstTimezone($pdoConn)
+{
+    try {
+        $pdoConn->exec("SET time_zone = '+05:30'");
+    } catch (Exception $e) {
+        // Ignore if database user restricts session timezone
+    }
+}
+
 $pdo = getDbConnection();
+setMysqlIstTimezone($pdo);
 
 // Auto-migrate schema columns on the fly so manual SQL imports are never required
 function autoMigrateColumns($pdo)
@@ -333,19 +344,30 @@ if (($uri === '/api/fleet/station/update' || $uri === '/fleet/station/update') &
         } catch (Exception $e) {
         }
 
+        $stnFind = $pdo->prepare("SELECT station_id FROM stations WHERE station_id = ? OR machine_code = ? LIMIT 1");
+        $stnFind->execute([$stationId, $stationId]);
+        $foundStn = $stnFind->fetch();
+        $realStationId = $foundStn['station_id'] ?? $stationId;
+
         $empNameVal = (!empty($employeeName) && $employeeName !== 'Unassigned') ? $employeeName : 'Unassigned';
         $empIdVal = (!empty($employeeId) && $employeeId !== 'Unassigned') ? $employeeId : '';
 
-        $stmt = $pdo->prepare("UPDATE stations SET station_name = ?, machine_code = COALESCE(NULLIF(?, ''), machine_code), address = COALESCE(NULLIF(?, ''), address), employee_name = ?, employee_id = ? WHERE station_id = ? OR machine_code = ?");
-        $stmt->execute([$stationName, $machineCode, $address, $empNameVal, $empIdVal, $stationId, $stationId]);
+        $stmt = $pdo->prepare("UPDATE stations SET station_name = ?, machine_code = COALESCE(NULLIF(?, ''), machine_code), address = COALESCE(NULLIF(?, ''), address), employee_name = ?, employee_id = ? WHERE station_id = ?");
+        $stmt->execute([$stationName, $machineCode, $address, $empNameVal, $empIdVal, $realStationId]);
 
-        // Sync employee assignment in employees table
+        // Sync employee assignment in employees table and clear previous station/employee assignments (1-to-1)
         if (!empty($empIdVal)) {
+            $clearOldStn = $pdo->prepare("UPDATE stations SET employee_name = 'Unassigned', employee_id = '', is_present = FALSE WHERE employee_id = ? AND station_id != ?");
+            $clearOldStn->execute([$empIdVal, $realStationId]);
+
+            $clearDisplacedEmp = $pdo->prepare("UPDATE employees SET assigned_station_id = NULL, assigned_station_name = 'Unassigned' WHERE assigned_station_id = ? AND employee_id != ?");
+            $clearDisplacedEmp->execute([$realStationId, $empIdVal]);
+
             $empStmt = $pdo->prepare("UPDATE employees SET assigned_station_id = ?, assigned_station_name = ? WHERE employee_id = ?");
-            $empStmt->execute([$stationId, $stationName, $empIdVal]);
+            $empStmt->execute([$realStationId, $stationName, $empIdVal]);
         } else {
             $clearStmt = $pdo->prepare("UPDATE employees SET assigned_station_id = NULL, assigned_station_name = 'Unassigned' WHERE assigned_station_id = ?");
-            $clearStmt->execute([$stationId]);
+            $clearStmt->execute([$realStationId]);
         }
 
         echo json_encode([
@@ -427,15 +449,50 @@ if (($uri === '/api/employee/admin-add' || $uri === '/employee/admin-add') && $m
     }
 
     try {
-        $countStmt = $pdo->query("SELECT COUNT(*) AS total FROM employees WHERE role != 'admin'");
-        $count = (int) $countStmt->fetch()['total'] + 101;
+        // Guard against duplicate employee mobile numbers (prevents duplicate entries with different IDs)
+        $normMobile = preg_replace('/\D+/', '', $mobileNumber);
+        if (strlen($normMobile) > 10 && strpos($normMobile, '91') === 0) {
+            $normMobile = substr($normMobile, 2);
+        }
+        $dupStmt = $pdo->query("SELECT employee_id, full_name, mobile_number FROM employees WHERE role != 'admin'");
+        foreach ($dupStmt->fetchAll() as $existingEmp) {
+            $exNorm = preg_replace('/\D+/', '', $existingEmp['mobile_number'] ?? '');
+            if (strlen($exNorm) > 10 && strpos($exNorm, '91') === 0) {
+                $exNorm = substr($exNorm, 2);
+            }
+            if (!empty($normMobile) && $exNorm === $normMobile) {
+                http_response_code(409);
+                echo json_encode([
+                    'success' => false,
+                    'duplicate' => true,
+                    'error' => "Employee already exists with this mobile number ({$existingEmp['full_name']} • {$existingEmp['employee_id']})",
+                    'existingEmployeeId' => $existingEmp['employee_id']
+                ]);
+                exit();
+            }
+        }
+
+        // Generate next sequential non-colliding ID based on existing max numeric suffix
         $prefix = ($role === 'manager') ? 'MGR-' : (($role === 'supervisor') ? 'SUP-' : 'EMP-');
-        $empId = $prefix . $count;
+        $idStmt = $pdo->prepare("SELECT employee_id FROM employees WHERE employee_id LIKE ?");
+        $idStmt->execute([$prefix . '%']);
+        $maxNum = 100;
+        foreach ($idStmt->fetchAll() as $idRow) {
+            $numPart = (int) preg_replace('/\D+/', '', substr($idRow['employee_id'], strlen($prefix)));
+            if ($numPart > $maxNum) {
+                $maxNum = $numPart;
+            }
+        }
+        $empId = $prefix . ($maxNum + 1);
         $tempPassword = "Kvm@" . date('Y');
         $emailVal = !empty($email) ? $email : strtolower($empId) . "@kvm.com";
 
         $insertStmt = $pdo->prepare("INSERT INTO employees (employee_id, full_name, mobile_number, email, password, is_temporary_password, role, assigned_station_id, assigned_station_name, onboarding_status) VALUES (?, ?, ?, ?, ?, TRUE, ?, ?, ?, 'VERIFIED') ON DUPLICATE KEY UPDATE full_name=VALUES(full_name), role=VALUES(role), assigned_station_id=VALUES(assigned_station_id), assigned_station_name=VALUES(assigned_station_name)");
         $insertStmt->execute([$empId, $fullName, $mobileNumber, $emailVal, $tempPassword, $role, $assignedStationId, $assignedStationName]);
+
+        // Unassign any previous employee at this station
+        $clearDisplacedEmp = $pdo->prepare("UPDATE employees SET assigned_station_id = NULL, assigned_station_name = 'Unassigned' WHERE assigned_station_id = ? AND employee_id != ?");
+        $clearDisplacedEmp->execute([$assignedStationId, $empId]);
 
         // Also update stations table linking the employee and updating machine code if specified
         if (!empty($customMachineCode)) {
@@ -813,11 +870,12 @@ if ((strpos($uri, '/api/employee/daily-work') === 0 || strpos($uri, '/employee/d
     $days = $daysMap[$period] ?? 1;
     try {
         $pdo = getDbConnection();
+        setMysqlIstTimezone($pdo);
         if ($period === 'custom' && !empty($startDate) && !empty($endDate)) {
-            $sql = "SELECT id, station_id AS stationId, machine_code AS machineCode, employee_id AS employeeId, entry_type AS entryType, bottle_count AS bottleCount, crate_count AS crateCount, vendor_name AS vendorName, vehicle_or_driver AS details, created_at AS createdAt FROM duty_logs WHERE DATE(created_at) BETWEEN ? AND ?";
+            $sql = "SELECT id, station_id AS stationId, machine_code AS machineCode, employee_id AS employeeId, entry_type AS entryType, bottle_count AS bottleCount, crate_count AS crateCount, vendor_name AS vendorName, vehicle_or_driver AS details, DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%s+05:30') AS createdAt FROM duty_logs WHERE DATE(created_at) BETWEEN ? AND ?";
             $params = [$startDate, $endDate];
         } else {
-            $sql = "SELECT id, station_id AS stationId, machine_code AS machineCode, employee_id AS employeeId, entry_type AS entryType, bottle_count AS bottleCount, crate_count AS crateCount, vendor_name AS vendorName, vehicle_or_driver AS details, created_at AS createdAt FROM duty_logs WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL ? DAY)";
+            $sql = "SELECT id, station_id AS stationId, machine_code AS machineCode, employee_id AS employeeId, entry_type AS entryType, bottle_count AS bottleCount, crate_count AS crateCount, vendor_name AS vendorName, vehicle_or_driver AS details, DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%s+05:30') AS createdAt FROM duty_logs WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL ? DAY)";
             $params = [$days - 1];
         }
         if (!empty($empId)) {

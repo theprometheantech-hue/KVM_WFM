@@ -40,7 +40,7 @@ class ApiService {
         }),
       ).timeout(const Duration(seconds: 10));
 
-      if (response.statusCode == 200 || response.statusCode == 201) {
+      if (response.statusCode == 200 || response.statusCode == 201 || response.statusCode == 409) {
         return jsonDecode(response.body) as Map<String, dynamic>;
       }
       return null;
@@ -114,7 +114,7 @@ class ApiService {
         }),
       ).timeout(const Duration(seconds: 10));
 
-      if (response.statusCode == 200 || response.statusCode == 201) {
+      if (response.statusCode == 200 || response.statusCode == 201 || response.statusCode == 409) {
         return jsonDecode(response.body) as Map<String, dynamic>;
       }
       return null;

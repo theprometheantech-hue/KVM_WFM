@@ -3,10 +3,10 @@ import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/localization/language_service.dart';
+import '../../core/utils/app_helpers.dart';
 import '../../data/services/tracker_service.dart';
 import '../../data/models/onboarding_model.dart';
 import '../../data/models/cash_exchange_model.dart';
-import 'supervisor_monitor_screen.dart';
 import 'login_screen.dart';
 import 'truck_gate_pass_dialog.dart';
 
@@ -383,10 +383,10 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
             icon: const Icon(Icons.logout),
             tooltip: tr('logout'),
             onPressed: () {
-              tracker.clearLoginSession();
-              Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(builder: (_) => const SimpleLoginScreen()),
+              confirmAndLogout(
+                context: context,
+                tracker: tracker,
+                loginScreenBuilder: () => const SimpleLoginScreen(),
               );
             },
           ),
