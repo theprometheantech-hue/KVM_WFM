@@ -3,6 +3,15 @@ import 'package:intl/intl.dart';
 import '../localization/language_service.dart';
 import '../../data/services/tracker_service.dart';
 
+const List<String> kZones = ['North', 'South', 'East', 'West'];
+
+/// Validates that a station name contains letters (rejects numbers-only names).
+bool isValidStationName(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return false;
+  return RegExp(r'[a-zA-Z\u0B80-\u0BFF]').hasMatch(trimmed);
+}
+
 /// Normalizes a phone number to its trailing 10 digits for duplicate comparison.
 String normalizePhoneNumber(String raw) {
   var digits = raw.replaceAll(RegExp(r'\D'), '');

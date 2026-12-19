@@ -27,6 +27,7 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
   String _filter = 'All';
+  String _selectedZone = 'All';
   Timer? _autoRefreshTimer;
 
   @override
@@ -544,11 +545,74 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
     );
   }
 
+  void _showLeadershipLoginLogsModal() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => FutureBuilder<List<Map<String, dynamic>>?>(
+        future: ApiService.fetchLoginLogs(),
+        builder: (ctx, snap) {
+          final logs = snap.data ?? [];
+          return Container(
+            height: MediaQuery.of(context).size.height * 0.72,
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.login_rounded, color: AppColors.primary),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Morning Login Attendance (Admin / Manager / Supervisor)',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                      ),
+                    ),
+                    IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx)),
+                  ],
+                ),
+                const Divider(height: 18),
+                if (snap.connectionState == ConnectionState.waiting)
+                  const Expanded(child: Center(child: CircularProgressIndicator()))
+                else if (logs.isEmpty)
+                  const Expanded(child: Center(child: Text('No leadership login logs recorded yet.', style: TextStyle(color: Colors.grey))))
+                else
+                  Expanded(
+                    child: ListView.separated(
+                      itemCount: logs.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (_, idx) {
+                        final l = logs[idx];
+                        return Card(
+                          child: ListTile(
+                            leading: CircleAvatar(
+                              backgroundColor: Colors.indigo.shade50,
+                              child: Text((l['role'] ?? 'S').toString().substring(0, 1).toUpperCase(), style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.indigo)),
+                            ),
+                            title: Text('${l['fullName'] ?? ''} (${l['employeeId'] ?? ''})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                            subtitle: Text('Role: ${l['role'] ?? ''} • Zone: ${l['zone'] ?? 'ALL'}', style: const TextStyle(fontSize: 11)),
+                            trailing: Text('${l['loginTime'] ?? ''}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.primary)),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   void _showEditStationModal(StationDutyLog stn) {
     final nameCtrl = TextEditingController(text: stn.stationName);
     final codeCtrl = TextEditingController(text: stn.machineCode);
     final addressCtrl = TextEditingController(text: stn.address ?? '');
     String selectedWorkerId = stn.employeeId;
+    String selectedZone = kZones.contains(stn.zone) ? stn.zone : 'North';
     bool isSaving = false;
 
     showModalBottomSheet(
@@ -667,6 +731,21 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                         ),
                       ),
                       const SizedBox(height: 14),
+                      DropdownButtonFormField<String>(
+                        value: selectedZone,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: 'Zonal Area *',
+                          prefixIcon: const Icon(Icons.map_outlined),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                        ),
+                        items: kZones.map((z) => DropdownMenuItem(value: z, child: Text('$z Zone'))).toList(),
+                        onChanged: isSaving ? null : (val) {
+                          if (val != null) setModalState(() => selectedZone = val);
+                        },
+                      ),
+                      const SizedBox(height: 14),
                       const Text('Assigned Operator', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
                       const SizedBox(height: 6),
                       Container(
@@ -746,6 +825,7 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                               stationName: newName,
                               machineCode: newCode,
                               address: newAddress,
+                              zone: selectedZone,
                               employeeId: selectedWorkerId,
                               employeeName: workerName,
                             );
@@ -785,21 +865,24 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          TextButton.icon(
-                            style: TextButton.styleFrom(
-                              foregroundColor: Colors.red.shade700,
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                            ),
-                            icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-                            label: const Text(
-                              'Delete Station',
-                              style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold, fontSize: 13),
-                            ),
-                            onPressed: isSaving ? null : () {
-                              Navigator.pop(ctx);
-                              _confirmDeleteStation(stn);
-                            },
-                          ),
+                          if (!tracker.isSupervisorRestricted)
+                            TextButton.icon(
+                              style: TextButton.styleFrom(
+                                foregroundColor: Colors.red.shade700,
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              ),
+                              icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                              label: const Text(
+                                'Delete Station',
+                                style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold, fontSize: 13),
+                              ),
+                              onPressed: isSaving ? null : () {
+                                Navigator.pop(ctx);
+                                _confirmDeleteStation(stn);
+                              },
+                            )
+                          else
+                            const SizedBox.shrink(),
                           OutlinedButton(
                             style: OutlinedButton.styleFrom(
                               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -1211,20 +1294,22 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                                         },
                                       ),
                                     ),
-                                    const SizedBox(width: 8),
-                                    TextButton.icon(
-                                      style: TextButton.styleFrom(
-                                        foregroundColor: Colors.red.shade700,
-                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                        minimumSize: const Size(0, 32),
+                                    if (!tracker.isSupervisorRestricted) ...[
+                                      const SizedBox(width: 8),
+                                      TextButton.icon(
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: Colors.red.shade700,
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                          minimumSize: const Size(0, 32),
+                                        ),
+                                        icon: const Icon(Icons.delete_outline, color: Colors.red, size: 16),
+                                        label: Text(tr('delete_station'), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.red)),
+                                        onPressed: () {
+                                          Navigator.pop(ctx);
+                                          _confirmDeleteStation(s);
+                                        },
                                       ),
-                                      icon: const Icon(Icons.delete_outline, color: Colors.red, size: 16),
-                                      label: Text(tr('delete_station'), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.red)),
-                                      onPressed: () {
-                                        Navigator.pop(ctx);
-                                        _confirmDeleteStation(s);
-                                      },
-                                    ),
+                                    ],
                                   ],
                                 ),
                               ],
@@ -1246,6 +1331,10 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
   void _showAddLocationModal() {
     final locationNameCtrl = TextEditingController();
     final codeCtrl = TextEditingController();
+    String selectedZone = (tracker.isSupervisorRestricted && tracker.currentHrmsZone != 'ALL')
+        ? tracker.currentHrmsZone
+        : 'North';
+    String? modalError;
     bool isSaving = false;
 
     showModalBottomSheet(
@@ -1344,6 +1433,33 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                         ),
                       ),
+                      const SizedBox(height: 14),
+                      DropdownButtonFormField<String>(
+                        value: selectedZone,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: 'Zonal Area *',
+                          prefixIcon: const Icon(Icons.map_outlined),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                        ),
+                        items: kZones.map((z) => DropdownMenuItem(value: z, child: Text('$z Zone'))).toList(),
+                        onChanged: isSaving ? null : (val) {
+                          if (val != null) setModalState(() => selectedZone = val);
+                        },
+                      ),
+                      if (modalError != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.red.shade50,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.red.shade300),
+                          ),
+                          child: Text(modalError!, style: TextStyle(color: Colors.red.shade900, fontSize: 12, fontWeight: FontWeight.w600)),
+                        ),
+                      ],
                       const SizedBox(height: 20),
                       SizedBox(
                         height: 48,
@@ -1366,23 +1482,26 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                           ),
                           onPressed: isSaving ? null : () async {
                             final locName = locationNameCtrl.text.trim();
-                            if (locName.isEmpty) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Please enter a Location / Station Name.')),
-                              );
+                            if (!isValidStationName(locName)) {
+                              setModalState(() => modalError = 'Station name must include letters (e.g. Arani Hub), not numbers only.');
                               return;
                             }
 
-                            setModalState(() => isSaving = true);
+                            setModalState(() {
+                              modalError = null;
+                              isSaving = true;
+                            });
 
                             final newStation = tracker.addNewStationLocation(
                               locationName: locName,
                               machineCode: codeCtrl.text.trim().isNotEmpty ? codeCtrl.text.trim() : null,
+                              zone: selectedZone,
                             );
 
                             await ApiService.addStationLocation(
                               locationName: newStation.stationName,
                               machineCode: newStation.machineCode,
+                              zone: selectedZone,
                             );
 
                             await tracker.syncWithCloud();
@@ -2327,11 +2446,18 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final stations = tracker.stations;
+    final baseStations = tracker.visibleStations;
+    final stations = (!tracker.isSupervisorRestricted && _selectedZone != 'All')
+        ? baseStations.where((s) => s.zone.toLowerCase() == _selectedZone.toLowerCase()).toList()
+        : baseStations;
     final totalPresent = stations.where((s) => s.isPresent).length;
     final totalReceived = stations.fold<int>(0, (sum, s) => sum + s.todayBottlesReceived);
     final totalPacked = stations.fold<int>(0, (sum, s) => sum + s.todayBottlesPacked);
     final totalCrates = stations.fold<int>(0, (sum, s) => sum + s.todayCratesPacked);
+    final totalDamaged = stations.fold<int>(0, (sum, s) => sum + s.todayBottlesDamaged);
+    final totalDispatchedBottles = stations.fold<int>(0, (sum, s) => sum + s.todayBottlesDispatched);
+    final totalDispatchedCrates = stations.fold<int>(0, (sum, s) => sum + s.todayCratesDispatched);
+    final missedCheckouts = stations.where((s) => s.missedCheckout).toList();
     final totalCashHandedOut = tracker.cashExchanges.fold<double>(0, (sum, e) => sum + e.cashPaidToCustomer);
     final totalExchangedBottles = tracker.cashExchanges.fold<int>(0, (sum, e) => sum + e.bottlesCollected);
     final activeStaffCount = tracker.registeredEmployees.where((e) => e.employeeId != 'ADMIN-01').length;
@@ -2414,6 +2540,8 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                   Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminStaffManagementScreen()));
                 } else if (val == 'gate_pass') {
                   Navigator.push(context, MaterialPageRoute(builder: (_) => const GatePassHistoryScreen()));
+                } else if (val == 'login_logs') {
+                  _showLeadershipLoginLogsModal();
                 } else if (val == 'reset_day') {
                   showDialog(
                     context: context,
@@ -2507,7 +2635,17 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                     ],
                   ),
                 ),
-                if (!tracker.isSupervisorRestricted)
+                if (!tracker.isSupervisorRestricted) ...[
+                  PopupMenuItem(
+                    value: 'login_logs',
+                    child: Row(
+                      children: [
+                        const Icon(Icons.login_rounded, color: Colors.indigo, size: 20),
+                        const SizedBox(width: 10),
+                        const Expanded(child: Text('Leadership Login Times', overflow: TextOverflow.ellipsis)),
+                      ],
+                    ),
+                  ),
                   PopupMenuItem(
                     value: 'reset_day',
                     child: Row(
@@ -2523,6 +2661,7 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                       ],
                     ),
                   ),
+                ],
                 const PopupMenuDivider(),
                 PopupMenuItem(
                   value: 'logout',
@@ -2843,6 +2982,72 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                             ),
                     ),
 
+                    if (missedCheckouts.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          border: Border.all(color: Colors.red.shade300),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.warning_amber_rounded, color: Colors.redAccent, size: 20),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Missed Check-Out Alert (12h Auto-Closed): '
+                                '${missedCheckouts.map((m) => '${m.employeeName} @ ${m.stationName} (${m.zone})').join(', ')}',
+                                style: TextStyle(color: Colors.red.shade900, fontSize: 12, fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.indigo.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.indigo.shade100),
+                      ),
+                      child: Wrap(
+                        spacing: 12,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            tracker.isSupervisorRestricted
+                                ? '${tracker.currentHrmsZone} Zone Summary:'
+                                : (_selectedZone == 'All' ? 'All Zones Summary:' : '$_selectedZone Zone Summary:'),
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.indigo),
+                          ),
+                          Text('Truck Dispatched: $totalDispatchedBottles btls ($totalDispatchedCrates crates)', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.deepPurple)),
+                          Text('${tr('damaged_bottles')}: $totalDamaged btls', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.brown)),
+                        ],
+                      ),
+                    ),
+                    if (!tracker.isSupervisorRestricted) ...[
+                      const SizedBox(height: 8),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final z in ['All', ...kZones]) ...[
+                              ChoiceChip(
+                                label: Text(z == 'All' ? tr('all_zones') : '$z Zone', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                selected: _selectedZone == z,
+                                onSelected: (_) => setState(() => _selectedZone = z),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
                     if (totalCashHandedOut > 0) ...[
                       const SizedBox(height: 10),
                       InkWell(
@@ -2939,7 +3144,7 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                                   onAdd: _showAddLocationModal,
                                   onAddEmployee: () => _showAddEmployeeModal(preselectedStationId: stn.stationId),
                                   onEdit: () => _showEditStationModal(stn),
-                                  onDelete: () => _confirmDeleteStation(stn),
+                                  onDelete: tracker.isSupervisorRestricted ? () {} : () => _confirmDeleteStation(stn),
                                 ),
                               );
                             },
@@ -2956,8 +3161,11 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                                           crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
                                             Text(stn.stationName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                                            Text('Station ID: ${stn.stationId} | Machine: ${stn.machineCode}',
-                                                style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                                            Text(
+                                              'Station ID: ${stn.stationId} | Machine: ${stn.machineCode} • ${stn.zone} Zone'
+                                              '${stn.isPresent && stn.lastCheckinAt != null ? ' • In: ${stn.lastCheckinAt}' : ''}',
+                                              style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                            ),
                                           ],
                                         ),
                                       ),
@@ -3066,16 +3274,18 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                                           },
                                         ),
                                       ),
-                                      const SizedBox(width: 6),
-                                      IconButton(
-                                        icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
-                                        tooltip: tr('delete_station'),
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                                        onPressed: () {
-                                          _confirmDeleteStation(stn);
-                                        },
-                                      ),
+                                      if (!tracker.isSupervisorRestricted) ...[
+                                        const SizedBox(width: 6),
+                                        IconButton(
+                                          icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
+                                          tooltip: tr('delete_station'),
+                                          padding: EdgeInsets.zero,
+                                          constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                                          onPressed: () {
+                                            _confirmDeleteStation(stn);
+                                          },
+                                        ),
+                                      ],
                                     ],
                                   ),
                                   const Divider(height: 16),

@@ -101,6 +101,15 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
           tracker.activeEmployeeId = 'ADMIN-01';
         }
 
+        tracker.currentHrmsRole = 'admin';
+        tracker.currentHrmsZone = 'ALL';
+        ApiService.postLoginTrack(
+          employeeId: 'ADMIN-01',
+          fullName: 'System Administrator',
+          role: 'admin',
+          zone: 'ALL',
+        );
+
         if (!mounted) return;
         Navigator.pushReplacement(
           context,
@@ -210,23 +219,35 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
           tracker.activeEmployeeId = emp.employeeId;
         }
 
-        tracker.assignEmployeeToStation(
-          empId: emp.employeeId,
-          empName: emp.fullName,
-          stationId: targetStationId,
-        );
+        final isMgr = emp.employeeId.toUpperCase().startsWith('MGR-') || emp.role == 'manager';
+        final isSup = emp.employeeId.toUpperCase().startsWith('SUP-') || emp.role == 'supervisor';
+
+        if (!isMgr && !isSup) {
+          tracker.assignEmployeeToStation(
+            empId: emp.employeeId,
+            empName: emp.fullName,
+            stationId: targetStationId,
+          );
+        }
 
         if (!mounted) return;
-        final isMgr = emp.employeeId.toUpperCase().startsWith('MGR-');
-        final isSup = emp.employeeId.toUpperCase().startsWith('SUP-');
         if (isMgr || isSup) {
+          tracker.currentRole = 'supervisor';
           tracker.currentHrmsRole = isMgr ? 'manager' : 'supervisor';
+          tracker.currentHrmsZone = isMgr ? 'ALL' : emp.assignedZone;
+          ApiService.postLoginTrack(
+            employeeId: emp.employeeId,
+            fullName: emp.fullName,
+            role: tracker.currentHrmsRole,
+            zone: tracker.currentHrmsZone,
+          );
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(builder: (_) => const SupervisorMonitorScreen()),
           );
         } else {
           tracker.currentHrmsRole = 'employee';
+          tracker.currentHrmsZone = emp.assignedZone;
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(builder: (_) => const EmployeeDutyScreen()),
@@ -521,7 +542,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                 ),
                 const Center(
                   child: Text(
-                    'KVM WFM • Version 1.0.15',
+                    'KVM WFM • Version 1.1.0',
                     style: TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.w500),
                   ),
                 ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/localization/language_service.dart';
+import '../../core/utils/app_helpers.dart';
 import '../../data/models/onboarding_model.dart';
 import '../../data/services/tracker_service.dart';
 import '../../data/services/api_service.dart';
@@ -139,22 +140,31 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
             label: const Text('Add Station'),
             onPressed: () {
               final locName = locationNameCtrl.text.trim();
-              if (locName.isEmpty) {
+              if (!isValidStationName(locName)) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Please enter a Location / Station Name.')),
+                  const SnackBar(
+                    content: Text('Station name must include letters (e.g. Arani Hub), not numbers only.'),
+                    backgroundColor: Colors.redAccent,
+                  ),
                 );
                 return;
               }
 
+              final zoneVal = (tracker.isSupervisorRestricted && tracker.currentHrmsZone != 'ALL')
+                  ? tracker.currentHrmsZone
+                  : 'North';
+
               final newStation = tracker.addNewStationLocation(
                 locationName: locName,
                 machineCode: codeCtrl.text.trim().isNotEmpty ? codeCtrl.text.trim() : null,
+                zone: zoneVal,
               );
 
               // Sync to backend in background
               ApiService.addStationLocation(
                 locationName: newStation.stationName,
                 machineCode: newStation.machineCode,
+                zone: zoneVal,
               );
 
               Navigator.pop(dialogCtx);
@@ -182,8 +192,15 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
     final addressCtrl = TextEditingController();
     bool showMachineEditor = false;
     bool isSaving = false;
+    String? modalError;
     String selectedRole = 'employee';
-    String selectedStationId = tracker.stations.isNotEmpty ? tracker.stations.first.stationId : 'STN-001';
+    String selectedZone = (tracker.isSupervisorRestricted && tracker.currentHrmsZone != 'ALL')
+        ? tracker.currentHrmsZone
+        : 'North';
+    final visibleStns = tracker.visibleStations;
+    String selectedStationId = visibleStns.isNotEmpty
+        ? visibleStns.first.stationId
+        : (tracker.stations.isNotEmpty ? tracker.stations.first.stationId : 'STN-001');
 
     showDialog(
       context: context,
@@ -260,6 +277,7 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                     const SizedBox(height: 16),
                     DropdownButtonFormField<String>(
                       value: selectedRole,
+                      isExpanded: true,
                       decoration: InputDecoration(
                         labelText: 'HRMS Role *',
                         prefixIcon: const Icon(Icons.badge_outlined),
@@ -272,7 +290,7 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                             ]
                           : const [
                               DropdownMenuItem(value: 'employee', child: Text('Employee (Field Operator)')),
-                              DropdownMenuItem(value: 'supervisor', child: Text('Supervisor (Fleet Oversight)')),
+                              DropdownMenuItem(value: 'supervisor', child: Text('Supervisor (Zonal Oversight)')),
                               DropdownMenuItem(value: 'manager', child: Text('Manager (Full HRMS Control)')),
                             ],
                       onChanged: (val) {
@@ -280,30 +298,59 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                       },
                     ),
                     const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            'Assign Station Location *',
-                            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                    if (selectedRole == 'supervisor') ...[
+                      DropdownButtonFormField<String>(
+                        value: selectedZone,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: 'Assign Zonal Area *',
+                          prefixIcon: const Icon(Icons.map_outlined),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                         ),
-                        TextButton.icon(
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          ),
-                          icon: const Icon(Icons.add_location_alt, size: 15),
-                          label: const Text('+ New Location', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                          onPressed: () {
-                            Navigator.pop(dialogCtx);
-                            _showAddLocationDialog();
-                          },
+                        items: kZones.map((z) => DropdownMenuItem(value: z, child: Text('$z Zone'))).toList(),
+                        onChanged: (val) {
+                          if (val != null) setDialogState(() => selectedZone = val);
+                        },
+                      ),
+                    ] else if (selectedRole == 'manager') ...[
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.indigo.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.indigo.shade200),
                         ),
-                      ],
-                    ),
+                        child: const Text(
+                          'Manager oversees all Zonal Areas (North, South, East, West) and Supervisors.',
+                          style: TextStyle(fontSize: 12, color: Colors.indigo, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ] else ...[
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Assign Station Location *',
+                              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            ),
+                            icon: const Icon(Icons.add_location_alt, size: 15),
+                            label: const Text('+ New Location', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                            onPressed: () {
+                              Navigator.pop(dialogCtx);
+                              _showAddLocationDialog();
+                            },
+                          ),
+                        ],
+                      ),
                     const SizedBox(height: 6),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -421,6 +468,30 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                           ],
                         ),
                       ),
+                      ],
+                    ],
+                    if (modalError != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.red.shade300),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.error_outline, color: Colors.redAccent, size: 18),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                modalError!,
+                                style: TextStyle(color: Colors.red.shade900, fontSize: 12, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ],
                   ],
                 ),
@@ -446,24 +517,20 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                   final email = emailCtrl.text.trim();
 
                   if (name.isEmpty || mobile.isEmpty) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Please enter Full Name and Mobile Number.')),
-                    );
+                    setDialogState(() => modalError = 'Please enter Full Name and Mobile Number.');
                     return;
                   }
 
                   final dupEmp = tracker.findDuplicateByMobile(mobile);
                   if (dupEmp != null) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Mobile number already registered to ${dupEmp.fullName} (${dupEmp.employeeId}).'),
-                        backgroundColor: Colors.redAccent,
-                      ),
-                    );
+                    setDialogState(() => modalError = 'Mobile number already registered to ${dupEmp.fullName} (${dupEmp.employeeId}).');
                     return;
                   }
 
-                  setDialogState(() => isSaving = true);
+                  setDialogState(() {
+                    modalError = null;
+                    isSaving = true;
+                  });
 
                   final targetStationName = stationNameCtrl.text.trim().isNotEmpty
                       ? stationNameCtrl.text.trim()
@@ -478,24 +545,22 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                     fullName: name,
                     mobileNumber: mobile,
                     email: email,
-                    assignedStationId: selectedStationId,
-                    assignedStationName: targetStationName,
-                    machineCode: targetMachineCode,
+                    assignedStationId: selectedRole == 'employee' ? selectedStationId : '',
+                    assignedStationName: selectedRole == 'supervisor'
+                        ? '$selectedZone Zone'
+                        : (selectedRole == 'manager' ? 'All Zones (Manager)' : targetStationName),
+                    machineCode: selectedRole == 'employee' ? targetMachineCode : '',
                     address: targetAddress,
                     role: selectedRole,
+                    assignedZone: selectedRole == 'manager' ? 'ALL' : selectedZone,
                   );
 
                   if (apiRes != null && apiRes['duplicate'] == true) {
                     if (dialogCtx.mounted) {
-                      setDialogState(() => isSaving = false);
-                    }
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('${apiRes['error'] ?? 'Employee with this mobile already exists.'}'),
-                          backgroundColor: Colors.redAccent,
-                        ),
-                      );
+                      setDialogState(() {
+                        isSaving = false;
+                        modalError = '${apiRes['error'] ?? 'Employee with this mobile already exists.'}';
+                      });
                     }
                     return;
                   }
@@ -514,12 +579,13 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                     machineCode: targetMachineCode,
                     address: targetAddress,
                     role: selectedRole,
+                    assignedZone: selectedRole == 'manager' ? 'ALL' : selectedZone,
                     serverEmployeeId: serverEmpId,
                     serverTempPassword: serverTempPass,
                   );
 
                   // 3. Persist machine details if customized
-                  if (showMachineEditor) {
+                  if (showMachineEditor && selectedRole == 'employee') {
                     await tracker.updateStationDetails(
                       stationId: selectedStationId,
                       stationName: targetStationName,
@@ -637,7 +703,7 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                   child: ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      backgroundColor: AppColors.primary,
+                      backgroundColor: Colors.green.shade700,
                       foregroundColor: Colors.white,
                       minimumSize: const Size(0, 42),
                       elevation: 0,
@@ -645,7 +711,10 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                     ),
                     icon: const Icon(Icons.person_add, size: 17),
-                    label: const Text('+ Add Employee', maxLines: 1, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(tr('add_employee'), maxLines: 1, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    ),
                     onPressed: _showAddEmployeeDialog,
                   ),
                 );
@@ -884,12 +953,14 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                                           onPressed: () => _showStaffWorkHistoryModal(emp),
                                         ),
                                       ),
-                                      const SizedBox(width: 4),
-                                      IconButton(
-                                        tooltip: 'Remove Staff',
-                                        icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
-                                        onPressed: () => _confirmDeleteEmployee(emp),
-                                      ),
+                                      if (!tracker.isSupervisorRestricted) ...[
+                                        const SizedBox(width: 4),
+                                        IconButton(
+                                          tooltip: 'Remove Staff',
+                                          icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
+                                          onPressed: () => _confirmDeleteEmployee(emp),
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ],

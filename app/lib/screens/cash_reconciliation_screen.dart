@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/localization/language_service.dart';
+import '../../core/utils/app_helpers.dart';
 import '../../data/services/tracker_service.dart';
 
 class CashReconciliationScreen extends StatefulWidget {
@@ -17,172 +19,343 @@ class _CashReconciliationScreenState extends State<CashReconciliationScreen> {
     return ListenableBuilder(
       listenable: tracker,
       builder: (context, _) {
+        final stns = tracker.visibleStations;
         final totalCashGiven = tracker.cashExchanges.fold<double>(0, (sum, e) => sum + e.cashPaidToCustomer);
-        final totalBottlesCollected = tracker.cashExchanges.fold<int>(0, (sum, e) => sum + e.bottlesCollected);
+        final totalManualBottles = tracker.cashExchanges.fold<int>(0, (sum, e) => sum + e.bottlesCollected);
+        final totalMachineBottles = stns.fold<int>(0, (sum, s) => sum + s.todayBottlesReceived);
+        final totalDamaged = stns.fold<int>(0, (sum, s) => sum + s.todayBottlesDamaged);
+        final totalDispatched = stns.fold<int>(0, (sum, s) => sum + s.todayBottlesDispatched);
+
         final reimbursedCount = tracker.cashExchanges.where((e) => e.isDigitallyReimbursed).length;
         final pendingCount = tracker.cashExchanges.where((e) => !e.isDigitallyReimbursed).length;
+        final pendingAmount = tracker.cashExchanges
+            .where((e) => !e.isDigitallyReimbursed)
+            .fold<double>(0, (sum, e) => sum + e.cashPaidToCustomer);
 
-        return Scaffold(
-          appBar: AppBar(
-            title: const Text(
-              'Manual Cash & Machine Audit',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              overflow: TextOverflow.ellipsis,
+        return DefaultTabController(
+          length: 2,
+          child: Scaffold(
+            appBar: AppBar(
+              title: Text(
+                tr('cash_audit_title'),
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                overflow: TextOverflow.ellipsis,
+              ),
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              bottom: TabBar(
+                labelColor: Colors.white,
+                unselectedLabelColor: Colors.white70,
+                indicatorColor: Colors.amberAccent,
+                indicatorWeight: 3,
+                tabs: [
+                  Tab(icon: const Icon(Icons.precision_manufacturing, size: 18), text: tr('machine_ledger')),
+                  Tab(icon: const Icon(Icons.payments_outlined, size: 18), text: tr('cash_ledger')),
+                ],
+              ),
             ),
-            backgroundColor: AppColors.primary,
-            foregroundColor: Colors.white,
-          ),
-          body: Column(
-            children: [
-              // SUMMARY HEADER BANNER
-              Container(
-                padding: const EdgeInsets.all(16),
-                color: Colors.blue.shade50,
-                child: Column(
+            body: TabBarView(
+              children: [
+                // =========================================================
+                // TAB 1: MACHINE BOTTLE LEDGER (Vending Machine + Manual)
+                // =========================================================
+                Column(
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _statTile(
-                            'Total Cash Given to Cust.',
-                            '₹${totalCashGiven.toStringAsFixed(0)}',
-                            Icons.payments_outlined,
-                            Colors.blue.shade900,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _statTile(
-                            'Bottles Recycled in Machine',
-                            '$totalBottlesCollected btls',
-                            Icons.recycling,
-                            Colors.green.shade800,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                            decoration: BoxDecoration(
-                              color: Colors.green.shade100,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.check_circle, color: Colors.green, size: 18),
-                                const SizedBox(width: 8),
-                                Text(
-                                  '$reimbursedCount Digital Credits Verified',
-                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.green.shade900),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      color: Colors.blue.shade50,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _statTile(
+                                  'Vending Machine Total',
+                                  '$totalMachineBottles btls',
+                                  Icons.recycling,
+                                  AppColors.primary,
                                 ),
-                              ],
-                            ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: _statTile(
+                                  'Incl. Manual Cash',
+                                  '$totalManualBottles btls',
+                                  Icons.payments_outlined,
+                                  Colors.green.shade800,
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                        if (pendingCount > 0) ...[
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: Colors.amber.shade100,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(Icons.hourglass_bottom, color: Colors.amber.shade900, size: 18),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    '$pendingCount Machine Payout Pending',
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.amber.shade900),
-                                  ),
-                                ],
-                              ),
-                            ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              _badge(Icons.arrow_circle_down, 'Direct Machine: ${(totalMachineBottles - totalManualBottles).clamp(0, 999999)} btls', Colors.indigo),
+                              _badge(Icons.local_shipping_outlined, 'Dispatched: $totalDispatched btls', Colors.deepPurple),
+                              _badge(Icons.broken_image_outlined, 'Damaged: $totalDamaged btls', Colors.brown),
+                            ],
                           ),
                         ],
-                      ],
+                      ),
                     ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1),
-
-              // TRANSACTIONS LIST
-              Expanded(
-                child: tracker.cashExchanges.isEmpty
-                    ? const Center(
-                        child: Text(
-                          'No manual cash transactions logged yet.\nWhen employees hand over cash and feed bottles into the machine, they will appear here.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.grey, height: 1.5),
-                        ),
-                      )
-                    : ListView.separated(
+                    const Divider(height: 1),
+                    Expanded(
+                      child: ListView.separated(
                         padding: const EdgeInsets.all(12),
-                        itemCount: tracker.cashExchanges.length,
+                        itemCount: stns.length,
                         separatorBuilder: (_, __) => const SizedBox(height: 8),
                         itemBuilder: (context, idx) {
-                          final item = tracker.cashExchanges[idx];
+                          final s = stns[idx];
+                          final manualForStation = tracker.cashExchanges
+                              .where((e) => e.stationId == s.stationId)
+                              .fold<int>(0, (sum, e) => sum + e.bottlesCollected);
+                          final directMachine = (s.todayBottlesReceived - manualForStation).clamp(0, 999999);
 
                           return Card(
                             elevation: 1.5,
                             child: Padding(
-                              padding: const EdgeInsets.all(14),
+                              padding: const EdgeInsets.all(12),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                     children: [
-                                      Text(item.stationName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                                      Expanded(
+                                        child: Text(
+                                          '${s.stationName} (${s.zone})',
+                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
                                       Text(
-                                        '₹${item.cashPaidToCustomer.toStringAsFixed(0)} Paid',
-                                        style: TextStyle(fontWeight: FontWeight.bold, color: Colors.green.shade800, fontSize: 16),
+                                        '${s.todayBottlesReceived} Total btls',
+                                        style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary, fontSize: 14),
                                       ),
                                     ],
                                   ),
                                   const SizedBox(height: 4),
-                                  Text('Machine: ${item.machineCode} • Worker: ${item.employeeName} (${item.employeeId})',
-                                      style: const TextStyle(fontSize: 12, color: Colors.blueGrey)),
-                                  const Divider(height: 16),
+                                  Text(
+                                    'Machine: ${s.machineCode} • Operator: ${s.employeeName}',
+                                    style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                  ),
+                                  const Divider(height: 14),
                                   Wrap(
                                     spacing: 8,
                                     runSpacing: 6,
                                     children: [
-                                      _badge(
-                                        Icons.check,
-                                        '${item.bottlesCollected} Bottles Fed into Machine',
-                                        Colors.teal,
-                                      ),
-                                      _badge(
-                                        item.isDigitallyReimbursed ? Icons.qr_code : Icons.warning_amber,
-                                        item.isDigitallyReimbursed ? 'Digital Payout Received' : 'Reimbursement Pending',
-                                        item.isDigitallyReimbursed ? Colors.green : Colors.amber.shade900,
-                                      ),
+                                      _badge(Icons.qr_code_2, 'Direct: $directMachine', Colors.blue.shade800),
+                                      _badge(Icons.payments_outlined, 'Manual Cash: $manualForStation', Colors.green.shade800),
+                                      _badge(Icons.inventory_2_outlined, 'Packed: ${s.todayBottlesPacked}', Colors.orange.shade800),
+                                      _badge(Icons.local_shipping_outlined, 'Dispatched: ${s.todayBottlesDispatched}', Colors.deepPurple),
+                                      if (s.todayBottlesDamaged > 0)
+                                        _badge(Icons.broken_image_outlined, 'Damaged: ${s.todayBottlesDamaged}', Colors.brown),
                                     ],
                                   ),
-                                  if (item.note != null && item.note!.isNotEmpty) ...[
-                                    const SizedBox(height: 6),
-                                    Text('Note: ${item.note}', style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic)),
-                                  ],
-                                  const SizedBox(height: 6),
-                                  Text('Time: ${item.timestamp}', style: const TextStyle(fontSize: 11, color: Colors.grey)),
                                 ],
                               ),
                             ),
                           );
                         },
                       ),
-              ),
-            ],
+                    ),
+                  ],
+                ),
+
+                // =========================================================
+                // TAB 2: MANUAL CASH PAYOUT LEDGER
+                // =========================================================
+                Column(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      color: Colors.blue.shade50,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _statTile(
+                                  'Total Cash Paid Out',
+                                  '₹${totalCashGiven.toStringAsFixed(0)}',
+                                  Icons.payments_outlined,
+                                  Colors.blue.shade900,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: _statTile(
+                                  'Manual Cash Bottles',
+                                  '$totalManualBottles btls',
+                                  Icons.recycling,
+                                  Colors.green.shade800,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              _pillStatus(
+                                Icons.check_circle,
+                                '$reimbursedCount Settled (UPI Received)',
+                                Colors.green.shade100,
+                                Colors.green.shade900,
+                              ),
+                              _pillStatus(
+                                Icons.hourglass_bottom,
+                                '$pendingCount Pending (₹${pendingAmount.toStringAsFixed(0)} Owed to Staff)',
+                                Colors.amber.shade100,
+                                Colors.amber.shade900,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    Expanded(
+                      child: tracker.cashExchanges.isEmpty
+                          ? const Center(
+                              child: Padding(
+                                padding: EdgeInsets.all(24),
+                                child: Text(
+                                  'No manual cash transactions logged yet.\nWhen employees hand over cash and feed bottles into the machine, they will appear here.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: Colors.grey, height: 1.5),
+                                ),
+                              ),
+                            )
+                          : ListView.separated(
+                              padding: const EdgeInsets.all(12),
+                              itemCount: tracker.cashExchanges.length,
+                              separatorBuilder: (_, __) => const SizedBox(height: 8),
+                              itemBuilder: (context, idx) {
+                                final item = tracker.cashExchanges[idx];
+                                return Card(
+                                  elevation: 1.5,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(14),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                item.stationName,
+                                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Text(
+                                              '₹${item.cashPaidToCustomer.toStringAsFixed(0)} Paid',
+                                              style: TextStyle(fontWeight: FontWeight.bold, color: Colors.green.shade800, fontSize: 16),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Machine: ${item.machineCode} • Worker: ${item.employeeName} (${item.employeeId})',
+                                          style: const TextStyle(fontSize: 12, color: Colors.blueGrey),
+                                        ),
+                                        const Divider(height: 16),
+                                        Wrap(
+                                          spacing: 8,
+                                          runSpacing: 6,
+                                          children: [
+                                            _badge(
+                                              Icons.check,
+                                              '${item.bottlesCollected} Bottles Fed to Machine',
+                                              Colors.teal,
+                                            ),
+                                            _badge(
+                                              item.isDigitallyReimbursed ? Icons.qr_code : Icons.warning_amber,
+                                              item.isDigitallyReimbursed ? tr('settled_reimbursed') : tr('pending_owed'),
+                                              item.isDigitallyReimbursed ? Colors.green : Colors.amber.shade900,
+                                            ),
+                                          ],
+                                        ),
+                                        if (item.note != null && item.note!.isNotEmpty) ...[
+                                          const SizedBox(height: 6),
+                                          Text('Note: ${item.note}', style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic)),
+                                        ],
+                                        const SizedBox(height: 8),
+                                        Row(
+                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                'Time: ${formatIstTimestamp(item.timestamp)}',
+                                                style: const TextStyle(fontSize: 11, color: Colors.grey),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            if (!item.isDigitallyReimbursed && !tracker.isSupervisorRestricted)
+                                              TextButton.icon(
+                                                style: TextButton.styleFrom(
+                                                  foregroundColor: Colors.green.shade800,
+                                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                                  minimumSize: Size.zero,
+                                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                                ),
+                                                icon: const Icon(Icons.check_circle_outline, size: 15),
+                                                label: Text(tr('mark_settled'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                                onPressed: () async {
+                                                  await tracker.settleCashExchange(item.id);
+                                                  if (context.mounted) {
+                                                    ScaffoldMessenger.of(context).showSnackBar(
+                                                      const SnackBar(
+                                                        content: Text('Cash payout marked as Settled.'),
+                                                        backgroundColor: Colors.green,
+                                                      ),
+                                                    );
+                                                  }
+                                                },
+                                              ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         );
       },
+    );
+  }
+
+  Widget _pillStatus(IconData icon, String text, Color bgColor, Color fgColor) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(color: bgColor, borderRadius: BorderRadius.circular(8)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: fgColor, size: 16),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              text,
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5, color: fgColor),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -205,7 +378,7 @@ class _CashReconciliationScreenState extends State<CashReconciliationScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(value, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: color)),
+                Text(value, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: color)),
                 Text(label, style: const TextStyle(fontSize: 11, color: Colors.grey)),
               ],
             ),
@@ -228,7 +401,9 @@ class _CashReconciliationScreenState extends State<CashReconciliationScreen> {
         children: [
           Icon(icon, size: 13, color: color),
           const SizedBox(width: 4),
-          Text(text, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.bold)),
+          Flexible(
+            child: Text(text, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.bold)),
+          ),
         ],
       ),
     );

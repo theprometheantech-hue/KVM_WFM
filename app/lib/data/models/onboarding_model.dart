@@ -3,6 +3,8 @@ class RegisteredEmployee {
   final String fullName;
   final String mobileNumber;
   final String email;
+  final String role; // 'employee' | 'supervisor' | 'manager' | 'admin'
+  final String assignedZone; // 'North' | 'South' | 'East' | 'West' | 'ALL'
   final String? assignedStationId;
   final String? assignedStationName;
   final String password;
@@ -10,6 +12,8 @@ class RegisteredEmployee {
   final DateTime passwordSetDate;
   final List<String> submittedDocuments; // file names / urls
   final String onboardingStatus; // 'SUBMITTED', 'VERIFIED', 'ACTIVE'
+  final bool missedCheckoutWarning;
+  final String? lastMissedCheckoutAt;
   final DateTime registeredAt;
 
   const RegisteredEmployee({
@@ -17,6 +21,8 @@ class RegisteredEmployee {
     required this.fullName,
     required this.mobileNumber,
     required this.email,
+    this.role = 'employee',
+    this.assignedZone = 'North',
     this.assignedStationId,
     this.assignedStationName,
     required this.password,
@@ -24,6 +30,8 @@ class RegisteredEmployee {
     required this.passwordSetDate,
     this.submittedDocuments = const [],
     this.onboardingStatus = 'SUBMITTED',
+    this.missedCheckoutWarning = false,
+    this.lastMissedCheckoutAt,
     required this.registeredAt,
   });
 
@@ -37,14 +45,20 @@ class RegisteredEmployee {
     bool? isTemporaryPassword,
     DateTime? passwordSetDate,
     String? onboardingStatus,
+    String? role,
+    String? assignedZone,
     String? assignedStationId,
     String? assignedStationName,
+    bool? missedCheckoutWarning,
+    String? lastMissedCheckoutAt,
   }) {
     return RegisteredEmployee(
       employeeId: employeeId,
       fullName: fullName,
       mobileNumber: mobileNumber,
       email: email,
+      role: role ?? this.role,
+      assignedZone: assignedZone ?? this.assignedZone,
       assignedStationId: assignedStationId ?? this.assignedStationId,
       assignedStationName: assignedStationName ?? this.assignedStationName,
       password: password ?? this.password,
@@ -52,6 +66,8 @@ class RegisteredEmployee {
       passwordSetDate: passwordSetDate ?? this.passwordSetDate,
       submittedDocuments: submittedDocuments,
       onboardingStatus: onboardingStatus ?? this.onboardingStatus,
+      missedCheckoutWarning: missedCheckoutWarning ?? this.missedCheckoutWarning,
+      lastMissedCheckoutAt: lastMissedCheckoutAt ?? this.lastMissedCheckoutAt,
       registeredAt: registeredAt,
     );
   }

@@ -23,6 +23,7 @@ class ApiService {
     String? machineCode,
     String? address,
     String role = 'employee',
+    String assignedZone = 'North',
   }) async {
     try {
       final response = await http.post(
@@ -37,6 +38,7 @@ class ApiService {
           'machineCode': machineCode,
           'address': address,
           'role': role,
+          'assignedZone': assignedZone,
         }),
       ).timeout(const Duration(seconds: 10));
 
@@ -56,6 +58,7 @@ class ApiService {
     required String stationName,
     required String machineCode,
     String? address,
+    String? zone,
     String? employeeId,
     String? employeeName,
   }) async {
@@ -68,6 +71,7 @@ class ApiService {
           'stationName': stationName,
           'machineCode': machineCode,
           'address': address,
+          if (zone != null && zone.isNotEmpty) 'zone': zone,
           'employeeId': employeeId,
           'employeeName': employeeName,
         }),
@@ -103,6 +107,7 @@ class ApiService {
   static Future<Map<String, dynamic>?> addStationLocation({
     required String locationName,
     required String machineCode,
+    String zone = 'North',
   }) async {
     try {
       final response = await http.post(
@@ -111,10 +116,11 @@ class ApiService {
         body: jsonEncode({
           'name': locationName,
           'code': machineCode,
+          'zone': zone,
         }),
       ).timeout(const Duration(seconds: 10));
 
-      if (response.statusCode == 200 || response.statusCode == 201 || response.statusCode == 409) {
+      if (response.statusCode == 200 || response.statusCode == 201 || response.statusCode == 400 || response.statusCode == 409) {
         return jsonDecode(response.body) as Map<String, dynamic>;
       }
       return null;
@@ -125,11 +131,14 @@ class ApiService {
   }
 
   // Delete station location
-  static Future<bool> deleteStation(String stationId) async {
+  static Future<bool> deleteStation(String stationId, {String hrmsRole = 'admin'}) async {
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/fleet/station/delete'),
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Hrms-Role': hrmsRole,
+        },
         body: jsonEncode({'stationId': stationId}),
       ).timeout(const Duration(seconds: 10));
 
@@ -211,6 +220,7 @@ class ApiService {
     required String employeeName,
     required String stationId,
     required bool isPresent,
+    String? statusOverride,
     double? latitude,
     double? longitude,
     String? locationName,
@@ -223,7 +233,7 @@ class ApiService {
           'employeeId': employeeId,
           'employeeName': employeeName,
           'machineId': stationId,
-          'status': isPresent ? 'ON_DUTY' : 'OFF_DUTY',
+          'status': statusOverride ?? (isPresent ? 'ON_DUTY' : 'OFF_DUTY'),
           'latitude': latitude,
           'longitude': longitude,
           'locationName': locationName,
@@ -309,6 +319,7 @@ class ApiService {
             stationId: json['machineId'] ?? 'STN-001',
             stationName: json['locationName'] ?? 'Station',
             machineCode: json['machineCode'] ?? json['machineId'] ?? 'MCH-001',
+            zone: (json['zone'] ?? 'North').toString(),
             employeeName: json['assignedOperator'] ?? 'Unassigned',
             employeeId: json['employeeId'] ?? '',
             isPresent: json['isStaffPresent'] ?? false,
@@ -321,7 +332,12 @@ class ApiService {
             todayBottlesReceived: json['todayTotalDeposited'] ?? 0,
             todayBottlesPacked: json['todayTotalDispatchedToVendor'] ?? 0,
             todayCratesPacked: ((json['todayTotalDispatchedToVendor'] ?? 0) ~/ 24),
-            lastUpdatedTime: 'Live from Hostinger',
+            todayBottlesDamaged: json['todayBottlesDamaged'] ?? 0,
+            todayBottlesDispatched: json['todayBottlesDispatched'] ?? 0,
+            todayCratesDispatched: json['todayCratesDispatched'] ?? 0,
+            missedCheckout: json['missedCheckout'] == true || json['missedCheckout'] == 1,
+            lastCheckinAt: json['lastCheckinAt']?.toString(),
+            lastUpdatedTime: (json['lastReadingTime'] ?? 'Live from Hostinger').toString(),
           );
         }).toList();
       }
@@ -502,6 +518,96 @@ class ApiService {
       ).timeout(const Duration(seconds: 10));
       return response.statusCode == 200;
     } catch (e) {
+      return false;
+    }
+  }
+
+  static Future<bool> postDamagedBottles({
+    required String stationId,
+    required String employeeId,
+    required int bottleCount,
+    required String reason,
+    String notes = '',
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/fleet/readings'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'machineId': stationId,
+          'employeeId': employeeId,
+          'entryType': 'DAMAGED',
+          'bottlesCollected': bottleCount,
+          'vendorName': reason,
+          'driverOrVehicle': notes,
+        }),
+      ).timeout(const Duration(seconds: 10));
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> postLoginTrack({
+    required String employeeId,
+    required String fullName,
+    required String role,
+    required String zone,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/attendance/login-track'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'employeeId': employeeId,
+          'fullName': fullName,
+          'role': role,
+          'zone': zone,
+        }),
+      ).timeout(const Duration(seconds: 10));
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>?> fetchLoginLogs() async {
+    try {
+      final response = await http.get(Uri.parse('$baseUrl/attendance/login-logs')).timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data['success'] == true && data['logs'] != null) {
+          return List<Map<String, dynamic>>.from(data['logs']);
+        }
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<bool> ackMissedCheckoutWarning(String employeeId) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/attendance/ack-missed-warning'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'employeeId': employeeId}),
+      ).timeout(const Duration(seconds: 10));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> postCashSettle(String exchangeId) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/cash/settle'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'exchangeId': exchangeId}),
+      ).timeout(const Duration(seconds: 10));
+      return response.statusCode == 200;
+    } catch (_) {
       return false;
     }
   }

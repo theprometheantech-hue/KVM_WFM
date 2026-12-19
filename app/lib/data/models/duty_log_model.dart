@@ -2,6 +2,7 @@ class StationDutyLog {
   final String stationId;
   final String stationName;
   final String machineCode;
+  final String zone; // 'North' | 'South' | 'East' | 'West'
   final String employeeName;
   final String employeeId;
   final bool isPresent;
@@ -14,6 +15,11 @@ class StationDutyLog {
   final int todayBottlesReceived;
   final int todayBottlesPacked;
   final int todayCratesPacked;
+  final int todayBottlesDamaged;
+  final int todayBottlesDispatched;
+  final int todayCratesDispatched;
+  final bool missedCheckout;
+  final String? lastCheckinAt;
   final String lastUpdatedTime;
   final String faultStatus; // 'OPERATIONAL' or 'FAULT'
   final String? faultType;
@@ -23,6 +29,7 @@ class StationDutyLog {
     required this.stationId,
     required this.stationName,
     required this.machineCode,
+    this.zone = 'North',
     required this.employeeName,
     required this.employeeId,
     required this.isPresent,
@@ -35,6 +42,11 @@ class StationDutyLog {
     required this.todayBottlesReceived,
     required this.todayBottlesPacked,
     required this.todayCratesPacked,
+    this.todayBottlesDamaged = 0,
+    this.todayBottlesDispatched = 0,
+    this.todayCratesDispatched = 0,
+    this.missedCheckout = false,
+    this.lastCheckinAt,
     required this.lastUpdatedTime,
     this.faultStatus = 'OPERATIONAL',
     this.faultType,
@@ -44,6 +56,7 @@ class StationDutyLog {
   StationDutyLog copyWith({
     String? stationName,
     String? machineCode,
+    String? zone,
     String? employeeName,
     String? employeeId,
     bool? isPresent,
@@ -56,6 +69,11 @@ class StationDutyLog {
     int? todayBottlesReceived,
     int? todayBottlesPacked,
     int? todayCratesPacked,
+    int? todayBottlesDamaged,
+    int? todayBottlesDispatched,
+    int? todayCratesDispatched,
+    bool? missedCheckout,
+    String? lastCheckinAt,
     String? lastUpdatedTime,
     String? faultStatus,
     String? faultType,
@@ -65,6 +83,7 @@ class StationDutyLog {
       stationId: stationId,
       stationName: stationName ?? this.stationName,
       machineCode: machineCode ?? this.machineCode,
+      zone: zone ?? this.zone,
       employeeName: employeeName ?? this.employeeName,
       employeeId: employeeId ?? this.employeeId,
       isPresent: isPresent ?? this.isPresent,
@@ -77,6 +96,11 @@ class StationDutyLog {
       todayBottlesReceived: todayBottlesReceived ?? this.todayBottlesReceived,
       todayBottlesPacked: todayBottlesPacked ?? this.todayBottlesPacked,
       todayCratesPacked: todayCratesPacked ?? this.todayCratesPacked,
+      todayBottlesDamaged: todayBottlesDamaged ?? this.todayBottlesDamaged,
+      todayBottlesDispatched: todayBottlesDispatched ?? this.todayBottlesDispatched,
+      todayCratesDispatched: todayCratesDispatched ?? this.todayCratesDispatched,
+      missedCheckout: missedCheckout ?? this.missedCheckout,
+      lastCheckinAt: lastCheckinAt ?? this.lastCheckinAt,
       lastUpdatedTime: lastUpdatedTime ?? this.lastUpdatedTime,
       faultStatus: faultStatus ?? this.faultStatus,
       faultType: faultType ?? this.faultType,

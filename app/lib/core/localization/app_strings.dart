@@ -9,23 +9,23 @@ class AppStrings {
     },
     'admin_monitor_title': {
       'en': 'Admin / Supervisor Fleet Monitor',
-      'ta': 'நிர்வாகி / மேற்பார்வையாளர் கண்காணிப்பு',
+      'ta': 'நிர்வாக / மண்டல கண்காணிப்பு',
     },
     'employee_duty_title': {
       'en': 'KVM Machine Station Operator',
-      'ta': 'கேவிஎம் மெஷின் நிலைய பணியாளர்',
+      'ta': 'கேவிஎம் நிலைய பணி',
     },
     'staff_management_title': {
       'en': 'Staff Management & Provisioning',
-      'ta': 'பணியாளர்கள் மேலாண்மை மற்றும் நியமனம்',
+      'ta': 'பணியாளர் மேலாண்மை',
     },
     'cash_audit_title': {
-      'en': 'Manual Cash vs Machine Float Audit',
-      'ta': 'ரொக்கப் பணம் & மெஷின் இருப்பு தணிக்கை',
+      'en': 'Manual Cash & Machine Audit',
+      'ta': 'ரொக்கம் & மெஷின் கணக்கு',
     },
     'gate_pass_title': {
       'en': 'Vendor Truck Gate Passes',
-      'ta': 'லாரி சரக்கு அனுமதி பாஸ்கள் (Gate Pass)',
+      'ta': 'லாரி சரக்கு அனுமதி சீட்டு',
     },
 
     // Login Screen
@@ -75,17 +75,17 @@ class AppStrings {
     },
     'logout': {
       'en': 'Logout',
-      'ta': 'வெளியேறு (Logout)',
+      'ta': 'வெளியேறு',
     },
 
     // Attendance & Shift
     'shift_check_in': {
       'en': 'Shift Check-in',
-      'ta': 'பணி தொடக்கம் (Check-in)',
+      'ta': 'பணி தொடக்கம்',
     },
     'shift_check_out': {
       'en': 'Shift Check-out',
-      'ta': 'பணி நிறைவு (Check-out)',
+      'ta': 'பணி முடிவு',
     },
     'on_duty': {
       'en': 'ON DUTY',
@@ -189,11 +189,11 @@ class AppStrings {
     // Actions & Buttons
     'add_employee': {
       'en': '+ Add Employee',
-      'ta': '+ பணியாளர் சேர்க்க',
+      'ta': '+ பணியாளர்',
     },
     'add_location': {
       'en': '+ Add Location',
-      'ta': '+ புதிய நிலையம் சேர்க்க',
+      'ta': '+ நிலையம்',
     },
     'edit_rename': {
       'en': 'Edit',
@@ -328,6 +328,114 @@ class AppStrings {
     'view_manage': {
       'en': '(Manage)',
       'ta': '(மேலாண்மை)',
+    },
+    'bottles_unit': {
+      'en': 'Bottles',
+      'ta': 'பாட்டில்கள்',
+    },
+    'crates_unit': {
+      'en': 'Crates',
+      'ta': 'கிரேட்கள்',
+    },
+    'save_count': {
+      'en': 'Save Count',
+      'ta': 'சேமி',
+    },
+    'sec1_received_title': {
+      'en': '1. Bottles Received',
+      'ta': '1. பெற்ற பாட்டில்கள்',
+    },
+    'sec1_received_sub': {
+      'en': 'Customer deposit counter',
+      'ta': 'மெஷின் கவுண்டர் எண்ணிக்கை',
+    },
+    'sec1_received_hint': {
+      'en': 'Check the reverse vending machine counter and update count.',
+      'ta': 'மெஷின் கவுண்டரை சரிபார்த்து எண்ணிக்கையை பதிவு செய்க.',
+    },
+    'sec2_packed_title': {
+      'en': '2. Packing & Crating',
+      'ta': '2. பேக்கிங் & கிரேட்கள்',
+    },
+    'sec3_truck_title': {
+      'en': '3. Truck Loading & Dispatch',
+      'ta': '3. லாரி சரக்கு அனுப்புதல்',
+    },
+    'sec5_damaged_title': {
+      'en': '5. Damaged / Rejected Bottles',
+      'ta': '5. சேதமடைந்த பாட்டில்கள்',
+    },
+    'sec5_damaged_sub': {
+      'en': 'Log crushed, dirty or rejected bottles separately',
+      'ta': 'நசுங்கிய அல்லது நிராகரிக்கப்பட்ட பாட்டில்கள்',
+    },
+    'log_damage_btn': {
+      'en': 'Log Damaged Bottles',
+      'ta': 'சேதம் பதிவு செய்க',
+    },
+    'damaged_bottles': {
+      'en': 'Damaged',
+      'ta': 'சேதம்',
+    },
+    'dispatched_bottles': {
+      'en': 'Dispatched',
+      'ta': 'அனுப்பியவை',
+    },
+    'all_zones': {
+      'en': 'All Zones',
+      'ta': 'அனைத்து மண்டலங்கள்',
+    },
+    'zone_north': {
+      'en': 'North',
+      'ta': 'வடக்கு',
+    },
+    'zone_south': {
+      'en': 'South',
+      'ta': 'தெற்கு',
+    },
+    'zone_east': {
+      'en': 'East',
+      'ta': 'கிழக்கு',
+    },
+    'zone_west': {
+      'en': 'West',
+      'ta': 'மேற்கு',
+    },
+    'machine_ledger': {
+      'en': 'Machine Bottle Ledger',
+      'ta': 'மெஷின் பாட்டில் கணக்கு',
+    },
+    'cash_ledger': {
+      'en': 'Manual Cash Ledger',
+      'ta': 'ரொக்கப் பணக் கணக்கு',
+    },
+    'settled_reimbursed': {
+      'en': 'Settled (Digital Received)',
+      'ta': 'தீர்வு (UPI பெறப்பட்டது)',
+    },
+    'pending_owed': {
+      'en': 'Pending (Owed to Staff)',
+      'ta': 'நிலுவை (பணியாளருக்கு தரவேண்டியது)',
+    },
+    'mark_settled': {
+      'en': 'Mark Settled',
+      'ta': 'தீர்வு செய்',
+    },
+    'shift_checkin_prompt_title': {
+      'en': 'Confirm Today\'s Shift Check-In',
+      'ta': 'இன்றைய பணி வருகையை உறுதி செய்க',
+    },
+    'confirm_check_in': {
+      'en': 'Confirm Check-In Now',
+      'ta': 'பணியைத் தொடங்கு',
+    },
+    'shift_checkout_warning_title': {
+      'en': 'End Shift & Logout?',
+      'ta': 'பணியை முடித்து வெளியேறவா?',
+    },
+    'shift_checkout_warning_body': {
+      'en': 'Checking out will end your shift for today and automatically log you out of the app.',
+      'ta': 'பணியை முடித்தால் இன்றைய ஷிப்ட் நிறைவடைந்து தானாக வெளியேற்றப்படுவீர்கள்.',
     },
   };
 

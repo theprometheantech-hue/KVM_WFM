@@ -294,8 +294,14 @@ class TrackerService extends ChangeNotifier {
         stations.clear();
         stations.addAll(liveStations);
 
-        // Preserve active logged-in employee session identity across background sync
-        if (activeEmployeeName.isNotEmpty && activeStationId.isNotEmpty) {
+        // Preserve active logged-in field operator identity across background sync (never overwrite with Admin/Supervisor/Manager)
+        if (currentRole == 'employee' &&
+            activeEmployeeName.isNotEmpty &&
+            activeEmployeeId.isNotEmpty &&
+            activeEmployeeId != 'ADMIN-01' &&
+            !activeEmployeeId.startsWith('SUP-') &&
+            !activeEmployeeId.startsWith('MGR-') &&
+            activeStationId.isNotEmpty) {
           final activeIdx = stations.indexWhere((s) => s.stationId == activeStationId);
           if (activeIdx != -1) {
             stations[activeIdx] = stations[activeIdx].copyWith(
@@ -382,18 +388,27 @@ class TrackerService extends ChangeNotifier {
             effectivePassword = registeredEmployees[existingIdx].password;
           }
 
+          final warnVal = app['missedCheckoutWarning'];
+          final hasMissedWarn = warnVal == 1 || warnVal == true || warnVal == '1';
+          final empRole = (app['role'] ?? (empId.startsWith('MGR-') ? 'manager' : (empId.startsWith('SUP-') ? 'supervisor' : 'employee'))).toString().toLowerCase();
+          final empZone = (app['assignedZone'] ?? (empRole == 'manager' ? 'ALL' : 'North')).toString();
+
           final regEmp = RegisteredEmployee(
             employeeId: empId,
             fullName: app['fullName'] ?? 'Staff',
             mobileNumber: app['mobileNumber'] ?? '',
             email: app['email'] ?? '',
-            assignedStationId: app['assignedStationId'] ?? 'STN-001',
-            assignedStationName: app['assignedStationName'] ?? 'Assigned Station',
+            role: empRole,
+            assignedZone: empZone,
+            assignedStationId: app['assignedStationId'] ?? (empRole == 'employee' ? 'STN-001' : ''),
+            assignedStationName: app['assignedStationName'] ?? (empRole == 'supervisor' ? '$empZone Zone' : 'Assigned Station'),
             password: effectivePassword,
             isTemporaryPassword: isTemp,
             passwordSetDate: DateTime.now(),
             submittedDocuments: const [],
             onboardingStatus: app['onboardingStatus'] ?? 'VERIFIED',
+            missedCheckoutWarning: hasMissedWarn,
+            lastMissedCheckoutAt: app['lastMissedCheckoutAt']?.toString(),
             registeredAt: DateTime.tryParse(app['submittedAt'] ?? '') ?? DateTime.now(),
           );
           if (existingIdx != -1) {
@@ -478,7 +493,14 @@ class TrackerService extends ChangeNotifier {
 
   String currentRole = 'supervisor';
   String currentHrmsRole = 'admin'; // 'admin' | 'manager' | 'supervisor' | 'employee'
+  String currentHrmsZone = 'ALL'; // 'North' | 'South' | 'East' | 'West' | 'ALL'
   bool get isSupervisorRestricted => currentHrmsRole == 'supervisor';
+  List<StationDutyLog> get visibleStations {
+    if (isSupervisorRestricted && currentHrmsZone != 'ALL' && currentHrmsZone.isNotEmpty) {
+      return stations.where((s) => s.zone.toLowerCase() == currentHrmsZone.toLowerCase()).toList();
+    }
+    return stations;
+  }
   String activeEmployeeName = '';
   String activeEmployeeId = '';
   String activeStationId = 'STN-001';
@@ -687,6 +709,7 @@ class TrackerService extends ChangeNotifier {
   StationDutyLog addNewStationLocation({
     required String locationName,
     String? machineCode,
+    String zone = 'North',
   }) {
     final newIndex = stations.length + 1;
     final stnId = 'STN-${newIndex.toString().padLeft(3, '0')}';
@@ -704,6 +727,7 @@ class TrackerService extends ChangeNotifier {
       stationId: stnId,
       stationName: locationName.trim(),
       machineCode: code,
+      zone: zone,
       employeeName: 'Unassigned',
       employeeId: '',
       isPresent: false,
@@ -723,7 +747,9 @@ class TrackerService extends ChangeNotifier {
   }
 
   Future<bool> deleteStation(String stationId) async {
-    final success = await ApiService.deleteStation(stationId);
+    if (isSupervisorRestricted) return false;
+    final success = await ApiService.deleteStation(stationId, hrmsRole: currentHrmsRole);
+    if (!success) return false;
     stations.removeWhere((s) => s.stationId == stationId);
     for (int i = 0; i < registeredEmployees.length; i++) {
       if (registeredEmployees[i].assignedStationId == stationId) {
@@ -734,7 +760,7 @@ class TrackerService extends ChangeNotifier {
       }
     }
     notifyListeners();
-    return success;
+    return true;
   }
 
   RegisteredEmployee addEmployeeByAdmin({
@@ -746,6 +772,7 @@ class TrackerService extends ChangeNotifier {
     String? machineCode,
     String? address,
     String role = 'employee',
+    String assignedZone = 'North',
     String? serverEmployeeId,
     String? serverTempPassword,
   }) {
@@ -767,13 +794,21 @@ class TrackerService extends ChangeNotifier {
         ? serverTempPassword
         : 'Kvm@${DateTime.now().year}';
 
+    final effZone = role == 'manager' ? 'ALL' : assignedZone;
+    final effStnId = role == 'employee' ? assignedStationId : '';
+    final effStnName = role == 'supervisor'
+        ? '$effZone Zone'
+        : (role == 'manager' ? 'All Zones (Manager)' : assignedStationName);
+
     final newEmployee = RegisteredEmployee(
       employeeId: generatedId,
       fullName: fullName.trim(),
       mobileNumber: mobileNumber.trim(),
       email: email.trim().isEmpty ? '${generatedId.toLowerCase()}@kvm.com' : email.trim(),
-      assignedStationId: assignedStationId,
-      assignedStationName: assignedStationName,
+      role: role,
+      assignedZone: effZone,
+      assignedStationId: effStnId,
+      assignedStationName: effStnName,
       password: generatedTempPassword,
       isTemporaryPassword: true,
       passwordSetDate: DateTime.now(),
@@ -786,18 +821,20 @@ class TrackerService extends ChangeNotifier {
         e.employeeId == generatedId || (normNewMobile.isNotEmpty && _normDigits(e.mobileNumber) == normNewMobile));
     registeredEmployees.insert(0, newEmployee);
 
-    // Clear previous assignments at destination station and update station's assigned worker
-    _clearEmployeeFromOtherStationsLocal(generatedId, assignedStationId);
-    final idx = stations.indexWhere((s) => s.stationId == assignedStationId);
-    if (idx != -1) {
-      final current = stations[idx];
-      stations[idx] = current.copyWith(
-        stationName: assignedStationName.trim(),
-        machineCode: (machineCode != null && machineCode.trim().isNotEmpty) ? machineCode.trim() : current.machineCode,
-        address: (address != null && address.trim().isNotEmpty) ? address.trim() : current.address,
-        employeeName: fullName.trim(),
-        employeeId: generatedId,
-      );
+    if (role == 'employee' && assignedStationId.isNotEmpty) {
+      // Clear previous assignments at destination station and update station's assigned worker
+      _clearEmployeeFromOtherStationsLocal(generatedId, assignedStationId);
+      final idx = stations.indexWhere((s) => s.stationId == assignedStationId);
+      if (idx != -1) {
+        final current = stations[idx];
+        stations[idx] = current.copyWith(
+          stationName: assignedStationName.trim(),
+          machineCode: (machineCode != null && machineCode.trim().isNotEmpty) ? machineCode.trim() : current.machineCode,
+          address: (address != null && address.trim().isNotEmpty) ? address.trim() : current.address,
+          employeeName: fullName.trim(),
+          employeeId: generatedId,
+        );
+      }
     }
 
     notifyListeners();
@@ -809,12 +846,14 @@ class TrackerService extends ChangeNotifier {
     required String stationName,
     required String machineCode,
     String? address,
+    String? zone,
     String? employeeId,
     String? employeeName,
   }) async {
     final cleanName = stationName.trim();
     final cleanCode = machineCode.trim();
     final cleanAddr = address?.trim();
+    final cleanZone = zone?.trim();
     final cleanEmpId = (employeeId != null && employeeId.isNotEmpty && employeeId != 'Unassigned') ? employeeId : '';
     final cleanEmpName = (employeeName != null && employeeName.isNotEmpty && employeeName != 'Unassigned') ? employeeName : 'Unassigned';
 
@@ -827,6 +866,7 @@ class TrackerService extends ChangeNotifier {
         stationName: cleanName,
         machineCode: cleanCode,
         address: cleanAddr,
+        zone: (cleanZone != null && cleanZone.isNotEmpty) ? cleanZone : current.zone,
         employeeId: cleanEmpId,
         employeeName: cleanEmpName,
         lastUpdatedTime: 'Machine Updated',
@@ -869,6 +909,7 @@ class TrackerService extends ChangeNotifier {
       stationName: cleanName,
       machineCode: cleanCode,
       address: cleanAddr,
+      zone: cleanZone,
       employeeId: cleanEmpId,
       employeeName: cleanEmpName,
     );
@@ -946,6 +987,7 @@ class TrackerService extends ChangeNotifier {
 
   Future<void> checkInEmployeeWithLocation({
     required bool isPresent,
+    String? statusOverride,
     double? latitude,
     double? longitude,
     String? address,
@@ -953,26 +995,129 @@ class TrackerService extends ChangeNotifier {
     final idx = stations.indexWhere((s) => s.stationId == activeStationId);
     if (idx != -1) {
       final current = stations[idx];
+      final nowIst = DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30));
+      final hh = nowIst.hour > 12 ? nowIst.hour - 12 : (nowIst.hour == 0 ? 12 : nowIst.hour);
+      final ampm = nowIst.hour >= 12 ? 'PM' : 'AM';
+      final prettyIst = '${hh.toString().padLeft(2, '0')}:${nowIst.minute.toString().padLeft(2, '0')} $ampm IST';
+      final isAuto12h = statusOverride == 'AUTO_CHECKOUT_12H';
+
       stations[idx] = current.copyWith(
         isPresent: isPresent,
         checkInTime: isPresent ? DateTime.now().toIso8601String() : null,
+        lastCheckinAt: isPresent ? prettyIst : current.lastCheckinAt,
+        missedCheckout: isAuto12h ? true : false,
         checkinLatitude: latitude,
         checkinLongitude: longitude,
         checkinAddress: address,
-        lastUpdatedTime: isPresent ? 'Shift Started (GPS Verified)' : 'Shift Ended',
+        lastUpdatedTime: isPresent ? 'Checked In • $prettyIst' : (isAuto12h ? 'Auto Check-Out (12h)' : 'Checked Out • $prettyIst'),
       );
       notifyListeners();
+
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        if (isPresent) {
+          await prefs.setInt('shift_checkin_epoch', DateTime.now().millisecondsSinceEpoch);
+        } else {
+          await prefs.remove('shift_checkin_epoch');
+        }
+      } catch (_) {}
 
       await ApiService.sendAttendance(
         employeeId: activeEmployeeId.isNotEmpty ? activeEmployeeId : current.employeeId,
         employeeName: activeEmployeeName.isNotEmpty ? activeEmployeeName : current.employeeName,
         stationId: current.stationId,
         isPresent: isPresent,
+        statusOverride: statusOverride,
         latitude: latitude,
         longitude: longitude,
         locationName: address ?? current.stationName,
       );
     }
+  }
+
+  /// Checks if the active employee shift exceeded 12 hours without manual checkout.
+  Future<bool> check12HourAutoCheckout() async {
+    try {
+      if (currentRole != 'employee' || activeEmployeeId.isEmpty) return false;
+      final prefs = await SharedPreferences.getInstance();
+      final startedMs = prefs.getInt('shift_checkin_epoch');
+      if (startedMs == null) return false;
+      final elapsed = DateTime.now().millisecondsSinceEpoch - startedMs;
+      if (elapsed >= const Duration(hours: 12).inMilliseconds) {
+        await checkInEmployeeWithLocation(
+          isPresent: false,
+          statusOverride: 'AUTO_CHECKOUT_12H',
+        );
+        await clearLoginSession();
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  Future<void> addBottlesDamaged({
+    required int count,
+    required String reason,
+    String notes = '',
+  }) async {
+    final idx = stations.indexWhere((s) => s.stationId == activeStationId);
+    if (idx != -1) {
+      final current = stations[idx];
+      stations[idx] = current.copyWith(
+        todayBottlesDamaged: current.todayBottlesDamaged + count,
+        lastUpdatedTime: 'Damaged Logged',
+      );
+      recentDutyLogs.insert(
+        0,
+        DailyDutyLogEntry(
+          id: 'DMG-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
+          stationId: current.stationId,
+          machineCode: current.machineCode,
+          employeeName: current.employeeName,
+          employeeId: current.employeeId,
+          entryType: 'DAMAGED',
+          bottleCount: count,
+          vendorName: reason,
+          vehicleOrDriver: notes,
+          timestamp: 'Just now (${current.stationName})',
+        ),
+      );
+      notifyListeners();
+
+      final empId = activeEmployeeId.isNotEmpty ? activeEmployeeId : current.employeeId;
+      await ApiService.postDamagedBottles(
+        stationId: current.stationId,
+        employeeId: empId,
+        bottleCount: count,
+        reason: reason,
+        notes: notes,
+      );
+    }
+  }
+
+  Future<bool> settleCashExchange(String exchangeId) async {
+    final ok = await ApiService.postCashSettle(exchangeId);
+    final idx = cashExchanges.indexWhere((c) => c.id == exchangeId);
+    if (idx != -1) {
+      final cur = cashExchanges[idx];
+      cashExchanges[idx] = ManualCashExchangeRecord(
+        id: cur.id,
+        stationId: cur.stationId,
+        stationName: cur.stationName,
+        machineCode: cur.machineCode,
+        employeeName: cur.employeeName,
+        employeeId: cur.employeeId,
+        bottlesCollected: cur.bottlesCollected,
+        cashPaidToCustomer: cur.cashPaidToCustomer,
+        isDepositedIntoMachine: cur.isDepositedIntoMachine,
+        isDigitallyReimbursed: true,
+        note: cur.note,
+        timestamp: cur.timestamp,
+        createdAt: cur.createdAt,
+      );
+      notifyListeners();
+    }
+    return ok;
   }
 
   Future<void> addBottlesReceived(int count) async {
@@ -1102,6 +1247,15 @@ class TrackerService extends ChangeNotifier {
 
   void recordTruckLoading(TruckLoadingRecord record) {
     truckDispatches.insert(0, record);
+
+    final sIdx = stations.indexWhere((s) => s.stationId == record.stationId);
+    if (sIdx != -1) {
+      stations[sIdx] = stations[sIdx].copyWith(
+        todayBottlesDispatched: stations[sIdx].todayBottlesDispatched + record.totalBottlesLoaded,
+        todayCratesDispatched: stations[sIdx].todayCratesDispatched + record.packagesCount,
+        lastUpdatedTime: 'Truck Dispatched',
+      );
+    }
 
     recentDutyLogs.insert(
       0,

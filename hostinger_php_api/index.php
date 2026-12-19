@@ -39,7 +39,18 @@ function autoMigrateColumns($pdo)
                 'checkin_address' => 'TEXT DEFAULT NULL',
                 'address' => 'TEXT DEFAULT NULL',
                 'bin_capacity' => 'INT DEFAULT 500',
-            ]
+                'zone' => "VARCHAR(30) DEFAULT 'North'",
+                'today_bottles_damaged' => 'INT DEFAULT 0',
+                'today_bottles_dispatched' => 'INT DEFAULT 0',
+                'today_crates_dispatched' => 'INT DEFAULT 0',
+                'missed_checkout' => 'BOOLEAN DEFAULT FALSE',
+                'last_checkin_at' => 'VARCHAR(60) DEFAULT NULL',
+            ],
+            'employees' => [
+                'assigned_zone' => "VARCHAR(30) DEFAULT 'North'",
+                'missed_checkout_warning' => 'BOOLEAN DEFAULT FALSE',
+                'last_missed_checkout_at' => 'VARCHAR(60) DEFAULT NULL',
+            ],
         ];
         foreach ($cols as $tbl => $colList) {
             $existing = [];
@@ -55,6 +66,16 @@ function autoMigrateColumns($pdo)
                 }
             }
         }
+        $pdo->exec("CREATE TABLE IF NOT EXISTS login_attendance (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            employee_id VARCHAR(50) NOT NULL,
+            full_name VARCHAR(150) NOT NULL,
+            role VARCHAR(50) NOT NULL,
+            zone VARCHAR(30) DEFAULT 'ALL',
+            login_time VARCHAR(60) NOT NULL,
+            login_date DATE NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )");
     } catch (Exception $e) {
         // Table may not exist yet before setup
     }
@@ -295,15 +316,20 @@ if (($uri === '/api/fleet/overview' || $uri === '/fleet/overview') && $method ==
         } catch (Exception $e) { /* Ignore if exists */
         }
 
-        $stmt = $pdo->query("SELECT station_id AS machineId, station_name AS locationName, machine_code AS machineCode, is_present AS isStaffPresent, employee_name AS assignedOperator, employee_id AS employeeId, check_in_time AS checkInTime, checkin_latitude AS checkinLatitude, checkin_longitude AS checkinLongitude, checkin_address AS checkinAddress, address, bin_capacity AS binCapacity, today_bottles_received AS todayTotalDeposited, today_bottles_packed AS todayTotalDispatchedToVendor, today_crates_packed AS currentBinHoldings, last_updated_time AS lastReadingTime FROM stations ORDER BY id ASC");
+        $stmt = $pdo->query("SELECT station_id AS machineId, station_name AS locationName, machine_code AS machineCode, COALESCE(zone, 'North') AS zone, is_present AS isStaffPresent, employee_name AS assignedOperator, employee_id AS employeeId, check_in_time AS checkInTime, checkin_latitude AS checkinLatitude, checkin_longitude AS checkinLongitude, checkin_address AS checkinAddress, address, bin_capacity AS binCapacity, today_bottles_received AS todayTotalDeposited, today_bottles_packed AS todayTotalDispatchedToVendor, today_crates_packed AS currentBinHoldings, COALESCE(today_bottles_damaged, 0) AS todayBottlesDamaged, COALESCE(today_bottles_dispatched, 0) AS todayBottlesDispatched, COALESCE(today_crates_dispatched, 0) AS todayCratesDispatched, COALESCE(missed_checkout, FALSE) AS missedCheckout, last_checkin_at AS lastCheckinAt, last_updated_time AS lastReadingTime FROM stations ORDER BY id ASC");
         $stations = $stmt->fetchAll();
 
         // Convert boolean/integer/float fields for Flutter JSON parity
         foreach ($stations as &$stn) {
             $stn['isStaffPresent'] = (bool) $stn['isStaffPresent'];
+            $stn['missedCheckout'] = (bool) ($stn['missedCheckout'] ?? false);
+            $stn['zone'] = $stn['zone'] ?: 'North';
             $stn['todayTotalDeposited'] = (int) $stn['todayTotalDeposited'];
             $stn['todayTotalDispatchedToVendor'] = (int) $stn['todayTotalDispatchedToVendor'];
             $stn['currentBinHoldings'] = (int) $stn['currentBinHoldings'];
+            $stn['todayBottlesDamaged'] = (int) ($stn['todayBottlesDamaged'] ?? 0);
+            $stn['todayBottlesDispatched'] = (int) ($stn['todayBottlesDispatched'] ?? 0);
+            $stn['todayCratesDispatched'] = (int) ($stn['todayCratesDispatched'] ?? 0);
             $stn['binCapacity'] = (int) ($stn['binCapacity'] ?? 500);
             $stn['checkinLatitude'] = !empty($stn['checkinLatitude']) ? (float) $stn['checkinLatitude'] : null;
             $stn['checkinLongitude'] = !empty($stn['checkinLongitude']) ? (float) $stn['checkinLongitude'] : null;
@@ -328,12 +354,18 @@ if (($uri === '/api/fleet/station/update' || $uri === '/fleet/station/update') &
     $stationName = trim($data['stationName'] ?? '');
     $machineCode = trim($data['machineCode'] ?? '');
     $address = trim($data['address'] ?? '');
+    $zone = trim($data['zone'] ?? '');
     $employeeId = trim($data['employeeId'] ?? '');
     $employeeName = trim($data['employeeName'] ?? '');
 
     if (empty($stationId) || empty($stationName)) {
         http_response_code(400);
         echo json_encode(['error' => 'Station ID and Station Name are required']);
+        exit();
+    }
+    if (!preg_match('/[a-zA-Z\x{0B80}-\x{0BFF}]/u', $stationName)) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Station name must contain letters (cannot be numbers only)']);
         exit();
     }
 
@@ -352,8 +384,8 @@ if (($uri === '/api/fleet/station/update' || $uri === '/fleet/station/update') &
         $empNameVal = (!empty($employeeName) && $employeeName !== 'Unassigned') ? $employeeName : 'Unassigned';
         $empIdVal = (!empty($employeeId) && $employeeId !== 'Unassigned') ? $employeeId : '';
 
-        $stmt = $pdo->prepare("UPDATE stations SET station_name = ?, machine_code = COALESCE(NULLIF(?, ''), machine_code), address = COALESCE(NULLIF(?, ''), address), employee_name = ?, employee_id = ? WHERE station_id = ?");
-        $stmt->execute([$stationName, $machineCode, $address, $empNameVal, $empIdVal, $realStationId]);
+        $stmt = $pdo->prepare("UPDATE stations SET station_name = ?, machine_code = COALESCE(NULLIF(?, ''), machine_code), address = COALESCE(NULLIF(?, ''), address), zone = COALESCE(NULLIF(?, ''), zone), employee_name = ?, employee_id = ? WHERE station_id = ?");
+        $stmt->execute([$stationName, $machineCode, $address, $zone, $empNameVal, $empIdVal, $realStationId]);
 
         // Sync employee assignment in employees table and clear previous station/employee assignments (1-to-1)
         if (!empty($empIdVal)) {
@@ -441,6 +473,18 @@ if (($uri === '/api/employee/admin-add' || $uri === '/employee/admin-add') && $m
     if (!in_array($role, ['employee', 'supervisor', 'manager'])) {
         $role = 'employee';
     }
+    $assignedZone = trim($data['assignedZone'] ?? 'North');
+    if (!in_array($assignedZone, ['North', 'South', 'East', 'West', 'ALL'])) {
+        $assignedZone = ($role === 'manager') ? 'ALL' : 'North';
+    }
+    if ($role === 'supervisor') {
+        $assignedStationId = '';
+        $assignedStationName = "$assignedZone Zone";
+    } elseif ($role === 'manager') {
+        $assignedZone = 'ALL';
+        $assignedStationId = '';
+        $assignedStationName = 'All Zones (Manager)';
+    }
 
     if (empty($fullName) || empty($mobileNumber)) {
         http_response_code(400);
@@ -487,20 +531,22 @@ if (($uri === '/api/employee/admin-add' || $uri === '/employee/admin-add') && $m
         $tempPassword = "Kvm@" . date('Y');
         $emailVal = !empty($email) ? $email : strtolower($empId) . "@kvm.com";
 
-        $insertStmt = $pdo->prepare("INSERT INTO employees (employee_id, full_name, mobile_number, email, password, is_temporary_password, role, assigned_station_id, assigned_station_name, onboarding_status) VALUES (?, ?, ?, ?, ?, TRUE, ?, ?, ?, 'VERIFIED') ON DUPLICATE KEY UPDATE full_name=VALUES(full_name), role=VALUES(role), assigned_station_id=VALUES(assigned_station_id), assigned_station_name=VALUES(assigned_station_name)");
-        $insertStmt->execute([$empId, $fullName, $mobileNumber, $emailVal, $tempPassword, $role, $assignedStationId, $assignedStationName]);
+        $insertStmt = $pdo->prepare("INSERT INTO employees (employee_id, full_name, mobile_number, email, password, is_temporary_password, role, assigned_station_id, assigned_station_name, assigned_zone, onboarding_status) VALUES (?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?, 'VERIFIED') ON DUPLICATE KEY UPDATE full_name=VALUES(full_name), role=VALUES(role), assigned_station_id=VALUES(assigned_station_id), assigned_station_name=VALUES(assigned_station_name), assigned_zone=VALUES(assigned_zone)");
+        $insertStmt->execute([$empId, $fullName, $mobileNumber, $emailVal, $tempPassword, $role, $assignedStationId, $assignedStationName, $assignedZone]);
 
-        // Unassign any previous employee at this station
-        $clearDisplacedEmp = $pdo->prepare("UPDATE employees SET assigned_station_id = NULL, assigned_station_name = 'Unassigned' WHERE assigned_station_id = ? AND employee_id != ?");
-        $clearDisplacedEmp->execute([$assignedStationId, $empId]);
+        if ($role === 'employee' && !empty($assignedStationId)) {
+            // Unassign any previous employee at this station
+            $clearDisplacedEmp = $pdo->prepare("UPDATE employees SET assigned_station_id = NULL, assigned_station_name = 'Unassigned' WHERE assigned_station_id = ? AND employee_id != ?");
+            $clearDisplacedEmp->execute([$assignedStationId, $empId]);
 
-        // Also update stations table linking the employee and updating machine code if specified
-        if (!empty($customMachineCode)) {
-            $stnUpdate = $pdo->prepare("UPDATE stations SET station_name = ?, machine_code = ?, employee_name = ?, employee_id = ? WHERE station_id = ?");
-            $stnUpdate->execute([$assignedStationName, $customMachineCode, $fullName, $empId, $assignedStationId]);
-        } else {
-            $stnUpdate = $pdo->prepare("UPDATE stations SET station_name = ?, employee_name = ?, employee_id = ? WHERE station_id = ?");
-            $stnUpdate->execute([$assignedStationName, $fullName, $empId, $assignedStationId]);
+            // Also update stations table linking the employee and updating machine code if specified
+            if (!empty($customMachineCode)) {
+                $stnUpdate = $pdo->prepare("UPDATE stations SET station_name = ?, machine_code = ?, employee_name = ?, employee_id = ? WHERE station_id = ?");
+                $stnUpdate->execute([$assignedStationName, $customMachineCode, $fullName, $empId, $assignedStationId]);
+            } else {
+                $stnUpdate = $pdo->prepare("UPDATE stations SET station_name = ?, employee_name = ?, employee_id = ? WHERE station_id = ?");
+                $stnUpdate->execute([$assignedStationName, $fullName, $empId, $assignedStationId]);
+            }
         }
 
         $emailSent = false;
@@ -528,6 +574,8 @@ if (($uri === '/api/employee/admin-add' || $uri === '/employee/admin-add') && $m
                 'email' => $emailVal,
                 'assignedStationId' => $assignedStationId,
                 'assignedStationName' => $assignedStationName,
+                'assignedZone' => $assignedZone,
+                'role' => $role,
                 'machineCode' => $customMachineCode,
                 'temporaryPassword' => $tempPassword,
                 'onboardingStatus' => 'VERIFIED'
@@ -544,7 +592,7 @@ if (($uri === '/api/employee/admin-add' || $uri === '/employee/admin-add') && $m
 // GET /api/employee/onboarding-list
 if (($uri === '/api/employee/onboarding-list' || $uri === '/employee/onboarding-list') && $method === 'GET') {
     try {
-        $stmt = $pdo->query("SELECT employee_id AS employeeId, full_name AS fullName, mobile_number AS mobileNumber, email, role, password, is_temporary_password AS isTemporaryPassword, assigned_station_id AS assignedStationId, assigned_station_name AS assignedStationName, onboarding_status AS onboardingStatus, created_at AS submittedAt FROM employees WHERE role != 'admin' ORDER BY id DESC");
+        $stmt = $pdo->query("SELECT employee_id AS employeeId, full_name AS fullName, mobile_number AS mobileNumber, email, role, password, is_temporary_password AS isTemporaryPassword, assigned_station_id AS assignedStationId, assigned_station_name AS assignedStationName, COALESCE(assigned_zone, 'North') AS assignedZone, COALESCE(missed_checkout_warning, FALSE) AS missedCheckoutWarning, last_missed_checkout_at AS lastMissedCheckoutAt, onboarding_status AS onboardingStatus, created_at AS submittedAt FROM employees WHERE role != 'admin' ORDER BY id DESC");
         $employees = $stmt->fetchAll();
         echo json_encode([
             'success' => true,
@@ -644,50 +692,130 @@ if (($uri === '/api/employee/delete' || $uri === '/employee/delete') && ($method
     exit();
 }
 
-// 6. Shift Check-In (Attendance & GPS Location)
+// 6. Shift Check-In & Check-Out (Attendance Time + 12h Auto-Checkout)
 // POST /api/attendance/shift-checkin
 if (($uri === '/api/attendance/shift-checkin' || $uri === '/attendance/shift-checkin') && $method === 'POST') {
     $data = getJsonBody();
-    $employeeId = $data['employeeId'] ?? '';
-    $employeeName = $data['employeeName'] ?? '';
-    $machineId = $data['machineId'] ?? '';
+    $employeeId = trim($data['employeeId'] ?? '');
+    $employeeName = trim($data['employeeName'] ?? '');
+    $machineId = trim($data['machineId'] ?? '');
+    $status = strtoupper(trim($data['status'] ?? 'ON_DUTY'));
     $latitude = isset($data['latitude']) && $data['latitude'] !== null ? (float) $data['latitude'] : null;
     $longitude = isset($data['longitude']) && $data['longitude'] !== null ? (float) $data['longitude'] : null;
-    $locationName = $data['locationName'] ?? '';
+    $locationName = trim($data['locationName'] ?? '');
     $now = date('c');
+    $istPretty = date('d M Y, h:i A') . ' IST';
 
     try {
-        // Safe check for coordinate columns
-        try {
-            $pdo->exec("ALTER TABLE stations ADD COLUMN IF NOT EXISTS checkin_latitude DECIMAL(10, 7) NULL");
-            $pdo->exec("ALTER TABLE stations ADD COLUMN IF NOT EXISTS checkin_longitude DECIMAL(10, 7) NULL");
-            $pdo->exec("ALTER TABLE stations ADD COLUMN IF NOT EXISTS checkin_address VARCHAR(255) NULL");
-        } catch (Exception $e) { /* Ignore if exists */
+        $stnStmt = $pdo->prepare("SELECT station_id, station_name, machine_code FROM stations WHERE station_id = ? OR machine_code = ? LIMIT 1");
+        $stnStmt->execute([$machineId, $machineId]);
+        $stnRow = $stnStmt->fetch();
+        $realStnId = $stnRow['station_id'] ?? $machineId;
+        $realMchCode = $stnRow['machine_code'] ?? $machineId;
+        $stnDisplay = !empty($locationName) ? $locationName : ($stnRow['station_name'] ?? $realStnId);
+
+        if ($status === 'OFF_DUTY' || $status === 'AUTO_CHECKOUT_12H') {
+            $isAuto = ($status === 'AUTO_CHECKOUT_12H');
+            $entryType = $isAuto ? 'AUTO_CHECKOUT_12H' : 'SHIFT_CHECKOUT';
+            $lastUpdated = $isAuto ? "Auto Check-Out (12h) • $istPretty" : "Checked Out • $istPretty";
+
+            $stmt = $pdo->prepare("UPDATE stations SET is_present = FALSE, last_updated_time = ?, missed_checkout = ? WHERE station_id = ? OR machine_code = ?");
+            $stmt->execute([$lastUpdated, $isAuto ? 1 : 0, $realStnId, $realMchCode]);
+
+            if ($isAuto && !empty($employeeId)) {
+                $empFlag = $pdo->prepare("UPDATE employees SET missed_checkout_warning = TRUE, last_missed_checkout_at = ? WHERE employee_id = ?");
+                $empFlag->execute([$istPretty, $employeeId]);
+            }
+
+            $logId = "OUT-" . time() . "-" . rand(100, 999);
+            $summary = $isAuto
+                ? "Auto Checkout (12h limit): $stnDisplay ($istPretty)"
+                : "Checkout: $stnDisplay ($istPretty)";
+            $logStmt = $pdo->prepare("INSERT INTO duty_logs (log_id, station_id, machine_code, employee_id, employee_name, entry_type, bottle_count, crate_count, vehicle_or_driver, timestamp) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?)");
+            $logStmt->execute([$logId, $realStnId, $realMchCode, $employeeId, $employeeName, $entryType, $summary, $now]);
+
+            http_response_code(200);
+            echo json_encode([
+                'success' => true,
+                'message' => $isAuto ? '12-hour auto check-out recorded' : 'Shift check-out recorded',
+                'record' => [
+                    'employeeId' => $employeeId,
+                    'employeeName' => $employeeName,
+                    'machineId' => $realStnId,
+                    'checkOutTime' => $now,
+                    'status' => $status
+                ]
+            ]);
+            exit();
         }
 
-        $stmt = $pdo->prepare("UPDATE stations SET is_present = TRUE, employee_name = ?, employee_id = ?, check_in_time = ?, last_updated_time = ?, checkin_latitude = ?, checkin_longitude = ?, checkin_address = ? WHERE station_id = ? OR machine_code = ?");
-        $stmt->execute([$employeeName, $employeeId, $now, 'Present on Shift', $latitude, $longitude, $locationName, $machineId, $machineId]);
+        $stmt = $pdo->prepare("UPDATE stations SET is_present = TRUE, employee_name = ?, employee_id = ?, check_in_time = ?, last_checkin_at = ?, last_updated_time = ?, missed_checkout = FALSE, checkin_latitude = ?, checkin_longitude = ?, checkin_address = ? WHERE station_id = ? OR machine_code = ?");
+        $stmt->execute([$employeeName, $employeeId, $now, $istPretty, "Checked In • $istPretty", $latitude, $longitude, $stnDisplay, $realStnId, $realMchCode]);
 
-        // Also record in duty_logs
-        $logId = "ATT-" . time();
-        $coordsSummary = ($latitude && $longitude) ? "GPS: $latitude, $longitude" : "Checkin: $locationName";
+        $logId = "ATT-" . time() . "-" . rand(100, 999);
+        $coordsSummary = "Checkin: $stnDisplay ($istPretty)";
         $logStmt = $pdo->prepare("INSERT INTO duty_logs (log_id, station_id, machine_code, employee_id, employee_name, entry_type, bottle_count, crate_count, vehicle_or_driver, timestamp) VALUES (?, ?, ?, ?, ?, 'SHIFT_CHECKIN', 0, 0, ?, ?)");
-        $logStmt->execute([$logId, $machineId, $machineId, $employeeId, $employeeName, $coordsSummary, $now]);
+        $logStmt->execute([$logId, $realStnId, $realMchCode, $employeeId, $employeeName, $coordsSummary, $now]);
 
         http_response_code(201);
         echo json_encode([
             'success' => true,
-            'message' => 'Shift attendance and GPS location verified',
+            'message' => 'Shift attendance verified',
             'record' => [
                 'employeeId' => $employeeId,
                 'employeeName' => $employeeName,
-                'machineId' => $machineId,
+                'machineId' => $realStnId,
                 'checkInTime' => $now,
-                'latitude' => $latitude,
-                'longitude' => $longitude,
+                'checkInPretty' => $istPretty,
                 'status' => 'ON_DUTY'
             ]
         ]);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit();
+}
+
+// 6B. Acknowledge Next-Day Missed Check-Out Warning
+// POST /api/attendance/ack-missed-warning
+if (($uri === '/api/attendance/ack-missed-warning' || $uri === '/attendance/ack-missed-warning') && $method === 'POST') {
+    $data = getJsonBody();
+    $empId = trim($data['employeeId'] ?? '');
+    if (!empty($empId)) {
+        $stmt = $pdo->prepare("UPDATE employees SET missed_checkout_warning = FALSE WHERE employee_id = ?");
+        $stmt->execute([$empId]);
+    }
+    echo json_encode(['success' => true]);
+    exit();
+}
+
+// 6C. Leadership Morning Login Tracking (Supervisors, Managers, Admin)
+// POST /api/attendance/login-track
+if (($uri === '/api/attendance/login-track' || $uri === '/attendance/login-track') && $method === 'POST') {
+    $data = getJsonBody();
+    $empId = trim($data['employeeId'] ?? '');
+    $fullName = trim($data['fullName'] ?? '');
+    $role = trim($data['role'] ?? 'supervisor');
+    $zone = trim($data['zone'] ?? 'ALL');
+    $istPretty = date('d M Y, h:i A') . ' IST';
+    $loginDate = date('Y-m-d');
+    try {
+        $stmt = $pdo->prepare("INSERT INTO login_attendance (employee_id, full_name, role, zone, login_time, login_date) VALUES (?, ?, ?, ?, ?, ?)");
+        $stmt->execute([$empId, $fullName, $role, $zone, $istPretty, $loginDate]);
+        echo json_encode(['success' => true, 'loginTime' => $istPretty]);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit();
+}
+
+// GET /api/attendance/login-logs
+if (($uri === '/api/attendance/login-logs' || $uri === '/attendance/login-logs') && $method === 'GET') {
+    try {
+        $stmt = $pdo->query("SELECT id, employee_id AS employeeId, full_name AS fullName, role, zone, login_time AS loginTime, login_date AS loginDate FROM login_attendance ORDER BY id DESC LIMIT 100");
+        echo json_encode(['success' => true, 'logs' => $stmt->fetchAll()]);
     } catch (PDOException $e) {
         http_response_code(500);
         echo json_encode(['error' => $e->getMessage()]);
@@ -724,6 +852,14 @@ if (($uri === '/api/fleet/readings' || $uri === '/fleet/readings') && $method ==
 
             $logStmt = $pdo->prepare("INSERT INTO duty_logs (log_id, station_id, machine_code, employee_id, employee_name, entry_type, bottle_count, crate_count, vendor_name, vehicle_or_driver, timestamp) VALUES (?, ?, ?, ?, ?, 'RECEIVED', ?, 0, 'Customer Deposit', 'Machine counter update', ?)");
             $logStmt->execute([$logId, $realStnId, $realMchCode, $employeeId, $empName, $cumulativeBilled, $now]);
+        } elseif ($entryType === 'DAMAGED') {
+            $reason = trim($data['vendorName'] ?? 'Damaged / Rejected');
+            $notes = trim($data['driverOrVehicle'] ?? '');
+            $stmt = $pdo->prepare("UPDATE stations SET today_bottles_damaged = today_bottles_damaged + ? WHERE station_id = ? OR machine_code = ?");
+            $stmt->execute([$bottlesCollected, $machineId, $machineId]);
+
+            $logStmt = $pdo->prepare("INSERT INTO duty_logs (log_id, station_id, machine_code, employee_id, employee_name, entry_type, bottle_count, crate_count, vendor_name, vehicle_or_driver, timestamp) VALUES (?, ?, ?, ?, ?, 'DAMAGED', ?, 0, ?, ?, ?)");
+            $logStmt->execute([$logId, $realStnId, $realMchCode, $employeeId, $empName, $bottlesCollected, $reason, $notes, $now]);
         } else {
             $stmt = $pdo->prepare("UPDATE stations SET today_bottles_packed = today_bottles_packed + ?, today_crates_packed = today_crates_packed + ? WHERE station_id = ? OR machine_code = ?");
             $stmt->execute([$bottlesCollected, $cratesCount, $machineId, $machineId]);
@@ -746,10 +882,19 @@ if (($uri === '/api/fleet/station/add' || $uri === '/fleet/station/add') && $met
     $data = getJsonBody();
     $name = trim($data['name'] ?? '');
     $code = trim($data['code'] ?? '');
+    $zone = trim($data['zone'] ?? 'North');
+    if (!in_array($zone, ['North', 'South', 'East', 'West'])) {
+        $zone = 'North';
+    }
 
     if (empty($name)) {
         http_response_code(400);
         echo json_encode(['error' => 'Station name is required']);
+        exit();
+    }
+    if (!preg_match('/[a-zA-Z\x{0B80}-\x{0BFF}]/u', $name)) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Station name must include letters (cannot be numbers only)']);
         exit();
     }
 
@@ -759,17 +904,18 @@ if (($uri === '/api/fleet/station/add' || $uri === '/fleet/station/add') && $met
         $stnId = "STN-" . str_pad($nextNum, 3, "0", STR_PAD_LEFT);
         $stnCode = !empty($code) ? $code : "MCH-NEW-" . str_pad($nextNum, 2, "0", STR_PAD_LEFT);
 
-        $stmt = $pdo->prepare("INSERT INTO stations (station_id, station_name, machine_code, employee_name, is_present, today_bottles_received, today_bottles_packed, today_crates_packed, last_updated_time) VALUES (?, ?, ?, 'Unassigned', FALSE, 0, 0, 0, 'Ready for Shift') ON DUPLICATE KEY UPDATE station_name=VALUES(station_name)");
-        $stmt->execute([$stnId, $name, $stnCode]);
+        $stmt = $pdo->prepare("INSERT INTO stations (station_id, station_name, machine_code, zone, employee_name, is_present, today_bottles_received, today_bottles_packed, today_crates_packed, last_updated_time) VALUES (?, ?, ?, ?, 'Unassigned', FALSE, 0, 0, 0, 'Ready for Shift') ON DUPLICATE KEY UPDATE station_name=VALUES(station_name), zone=VALUES(zone)");
+        $stmt->execute([$stnId, $name, $stnCode, $zone]);
 
         http_response_code(201);
         echo json_encode([
             'success' => true,
-            'message' => "Station $name successfully added to fleet",
+            'message' => "Station $name successfully added to $zone Zone",
             'station' => [
                 'id' => $stnId,
                 'name' => $name,
-                'code' => $stnCode
+                'code' => $stnCode,
+                'zone' => $zone
             ]
         ]);
     } catch (PDOException $e) {
@@ -915,6 +1061,9 @@ if (($uri === '/api/logistics/truck-loading' || $uri === '/logistics/truck-loadi
         $stmt = $pdo->prepare("INSERT INTO truck_dispatches (loading_id, station_id, machine_code, employee_id, employee_name, vendor_name, packages_count, total_bottles_loaded, truck_vehicle_number, driver_name, driver_mobile, status, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'GATE_EXIT_AUTHORIZED', ?)");
         $stmt->execute([$loadingId, $stationId, $machineCode, $employeeId, $employeeName, $vendorName, $packagesCount, $totalBottlesLoaded, $truckVehicleNumber, $driverName, $driverMobile, $timestamp]);
 
+        $dispUpd = $pdo->prepare("UPDATE stations SET today_bottles_dispatched = today_bottles_dispatched + ?, today_crates_dispatched = today_crates_dispatched + ? WHERE station_id = ? OR machine_code = ?");
+        $dispUpd->execute([$totalBottlesLoaded, $packagesCount, $stationId, $machineCode]);
+
         $logId = "LOG-TRK-" . time() . "-" . rand(100, 999);
         $driverSummary = "Driver: $driverName ($truckVehicleNumber)" . (!empty($driverMobile) ? " • $driverMobile" : "");
         $logStmt = $pdo->prepare("INSERT INTO duty_logs (log_id, station_id, machine_code, employee_id, employee_name, entry_type, bottle_count, crate_count, vendor_name, vehicle_or_driver, timestamp) VALUES (?, ?, ?, ?, ?, 'TRUCK_LOADED', ?, ?, ?, ?, ?)");
@@ -987,6 +1136,27 @@ if (($uri === '/api/cash/list' || $uri === '/cash/list') && $method === 'GET') {
     exit();
 }
 
+// 10B-2. Mark Cash Exchange as Settled / Reimbursed (Manager / Admin)
+// POST /api/cash/settle
+if (($uri === '/api/cash/settle' || $uri === '/cash/settle') && $method === 'POST') {
+    $data = getJsonBody();
+    $exchangeId = trim($data['exchangeId'] ?? '');
+    if (empty($exchangeId)) {
+        http_response_code(400);
+        echo json_encode(['error' => 'exchangeId is required']);
+        exit();
+    }
+    try {
+        $stmt = $pdo->prepare("UPDATE cash_exchanges SET is_digitally_reimbursed = TRUE WHERE exchange_id = ?");
+        $stmt->execute([$exchangeId]);
+        echo json_encode(['success' => true, 'exchangeId' => $exchangeId]);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit();
+}
+
 // 10C. End-of-Day Reset Today's Station Counters (Manager / Admin Only)
 // POST /api/fleet/reset-daily-counters
 if (($uri === '/api/fleet/reset-daily-counters' || $uri === '/fleet/reset-daily-counters') && $method === 'POST') {
@@ -996,7 +1166,7 @@ if (($uri === '/api/fleet/reset-daily-counters' || $uri === '/fleet/reset-daily-
         exit();
     }
     try {
-        $pdo->exec("UPDATE stations SET today_bottles_received = 0, today_bottles_packed = 0, today_crates_packed = 0, last_updated_time = 'Ready for Shift'");
+        $pdo->exec("UPDATE stations SET today_bottles_received = 0, today_bottles_packed = 0, today_crates_packed = 0, today_bottles_damaged = 0, today_bottles_dispatched = 0, today_crates_dispatched = 0, missed_checkout = FALSE, last_updated_time = 'Ready for Shift'");
         echo json_encode(['success' => true, 'message' => 'Daily station counters reset cleanly. Historical logs preserved.']);
     } catch (PDOException $e) {
         http_response_code(500);

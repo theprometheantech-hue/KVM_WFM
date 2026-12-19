@@ -1,10 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/localization/language_service.dart';
 import '../../core/utils/app_helpers.dart';
 import '../../data/services/tracker_service.dart';
+import '../../data/services/api_service.dart';
 import '../../data/models/onboarding_model.dart';
 import '../../data/models/cash_exchange_model.dart';
 import 'login_screen.dart';
@@ -52,54 +53,33 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
     'Direct Brewery Return Depot',
   ];
 
+  final _damagedCtrl = TextEditingController();
+  final _damageNotesCtrl = TextEditingController();
+  String _selectedDamageReason = 'Crushed / Broken';
+  final List<String> _damageReasons = [
+    'Crushed / Broken',
+    'Contaminated / Dirty',
+    'Cap / Label Rejected',
+    'Other',
+  ];
+  Timer? _twelveHourTimer;
+  bool _startupChecksDone = false;
   bool _isLocating = false;
 
   Future<void> _handleCheckIn() async {
     setState(() => _isLocating = true);
-    double? lat;
-    double? lng;
-    String? locationNote;
-
-    try {
-      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
-      if (!serviceEnabled) {
-        locationNote = 'GPS Hardware Disabled';
-      } else {
-        LocationPermission permission = await Geolocator.checkPermission();
-        if (permission == LocationPermission.denied) {
-          permission = await Geolocator.requestPermission();
-        }
-        if (permission == LocationPermission.whileInUse || permission == LocationPermission.always) {
-          final position = await Geolocator.getCurrentPosition(
-            desiredAccuracy: LocationAccuracy.high,
-            timeLimit: const Duration(seconds: 8),
-          );
-          lat = position.latitude;
-          lng = position.longitude;
-          locationNote = 'GPS Lat: ${lat.toStringAsFixed(5)}, Lng: ${lng.toStringAsFixed(5)}';
-        } else {
-          locationNote = 'GPS Permission Denied';
-        }
-      }
-    } catch (e) {
-      locationNote = 'Location Fetch Error';
-    } finally {
-      if (mounted) setState(() => _isLocating = false);
-    }
-
+    // GPS location tracking temporarily held — record station + exact IST attendance time
     await tracker.checkInEmployeeWithLocation(
       isPresent: true,
-      latitude: lat,
-      longitude: lng,
-      address: locationNote,
+      address: tracker.activeStation.stationName,
     );
-
     if (mounted) {
+      setState(() => _isLocating = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(lat != null
-              ? 'Shift Check-In verified with GPS ($lat, $lng)! Updated to Admin.'
-              : 'Shift Check-In recorded! Updated to Admin.'),
+          content: Text(
+            'Shift Check-In confirmed at ${tracker.activeStation.lastCheckinAt ?? 'now'} (${tracker.activeStation.stationName}).',
+          ),
           backgroundColor: AppColors.success,
         ),
       );
@@ -107,17 +87,53 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
   }
 
   Future<void> _handleCheckOut() async {
-    await tracker.checkInEmployeeWithLocation(
-      isPresent: false,
-    );
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Shift completed. Successfully checked out.'),
-          backgroundColor: Colors.blueGrey,
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: Row(
+          children: [
+            const Icon(Icons.warning_amber_rounded, color: Colors.orange),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                tr('shift_checkout_warning_title'),
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
         ),
-      );
-    }
+        content: Text(tr('shift_checkout_warning_body'), style: const TextStyle(fontSize: 13)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(tr('cancel')),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(tr('shift_check_out')),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    await tracker.checkInEmployeeWithLocation(isPresent: false);
+    await tracker.clearLoginSession();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Shift ended & checked out. Logged out safely.'),
+        backgroundColor: Colors.blueGrey,
+      ),
+    );
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const SimpleLoginScreen()),
+      (route) => false,
+    );
   }
 
   @override
@@ -125,6 +141,113 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
     super.initState();
     tracker.addListener(_onTrackerUpdate);
     LanguageService().addListener(_onTrackerUpdate);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _runShiftStartupChecks());
+    _twelveHourTimer = Timer.periodic(const Duration(minutes: 5), (_) async {
+      final autoLoggedOut = await tracker.check12HourAutoCheckout();
+      if (autoLoggedOut && mounted) {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (_) => const SimpleLoginScreen()),
+          (route) => false,
+        );
+      }
+    });
+  }
+
+  Future<void> _runShiftStartupChecks() async {
+    if (_startupChecksDone || !mounted) return;
+    _startupChecksDone = true;
+
+    // 1. Check 12-hour auto-checkout limit
+    final autoLoggedOut = await tracker.check12HourAutoCheckout();
+    if (autoLoggedOut && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('12-hour shift limit reached. Auto checked out & logged out.'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => const SimpleLoginScreen()),
+        (route) => false,
+      );
+      return;
+    }
+
+    // 2. Show next-day missed check-out warning if flagged
+    final currentEmp = tracker.registeredEmployees.where((e) => e.employeeId == tracker.activeEmployeeId).firstOrNull;
+    if (currentEmp != null && currentEmp.missedCheckoutWarning && mounted) {
+      await showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          title: const Row(
+            children: [
+              Icon(Icons.error_outline, color: Colors.redAccent),
+              SizedBox(width: 8),
+              Expanded(child: Text('Missed Shift Check-Out Warning', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+            ],
+          ),
+          content: Text(
+            'You missed tapping Shift Check-Out on your previous shift'
+            '${currentEmp.lastMissedCheckoutAt != null ? ' (${currentEmp.lastMissedCheckoutAt})' : ''}. '
+            'Your shift was auto-closed after 12 hours and reported to your Supervisor & Manager. Please remember to check out before leaving.',
+            style: const TextStyle(fontSize: 13),
+          ),
+          actions: [
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('I Understand'),
+            ),
+          ],
+        ),
+      );
+      await ApiService.ackMissedCheckoutWarning(currentEmp.employeeId);
+    }
+
+    // 3. Prompt Shift Check-In confirmation on login if not checked in yet
+    if (!tracker.activeStation.isPresent && mounted) {
+      final confirmCheckIn = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: [
+              const Icon(Icons.fact_check_outlined, color: AppColors.success),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  tr('shift_checkin_prompt_title'),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          content: Text(
+            'Station: ${tracker.activeStation.stationName} (${tracker.activeStation.machineCode})\n'
+            'Confirm your presence for today\'s shift to record your attendance time.',
+            style: const TextStyle(fontSize: 13),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(tr('cancel')),
+            ),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.success, foregroundColor: Colors.white),
+              icon: const Icon(Icons.check_circle, size: 18),
+              label: Text(tr('confirm_check_in')),
+              onPressed: () => Navigator.pop(ctx, true),
+            ),
+          ],
+        ),
+      );
+      if (confirmCheckIn == true && mounted) {
+        await _handleCheckIn();
+      }
+    }
   }
 
   void _onTrackerUpdate() {
@@ -133,6 +256,7 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
 
   @override
   void dispose() {
+    _twelveHourTimer?.cancel();
     tracker.removeListener(_onTrackerUpdate);
     LanguageService().removeListener(_onTrackerUpdate);
     _receivedCtrl.dispose();
@@ -144,6 +268,8 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
     _truckPlateCtrl.dispose();
     _truckDriverNameCtrl.dispose();
     _truckDriverMobileCtrl.dispose();
+    _damagedCtrl.dispose();
+    _damageNotesCtrl.dispose();
     super.dispose();
   }
 
@@ -446,9 +572,9 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
                       ],
                     ),
                     const Divider(height: 20),
-                    if (stn.isPresent && stn.checkinLatitude != null) ...[
+                    if (stn.isPresent && (stn.lastCheckinAt != null || stn.checkInTime != null)) ...[
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                         margin: const EdgeInsets.only(bottom: 12),
                         decoration: BoxDecoration(
                           color: Colors.green.shade50,
@@ -457,21 +583,23 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.location_on, color: Colors.green, size: 16),
+                            const Icon(Icons.access_time, color: Colors.green, size: 16),
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                '${tr('gps_verified')}: ${stn.checkinLatitude!.toStringAsFixed(4)}, ${stn.checkinLongitude!.toStringAsFixed(4)}',
-                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.green.shade900),
+                                '${tr('shift_started_at')}${stn.lastCheckinAt ?? formatIstTimestamp(stn.checkInTime)}',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.green.shade900),
                               ),
                             ),
                           ],
                         ),
                       ),
                     ],
-                    Row(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(
+                        SizedBox(
+                          height: 46,
                           child: ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(
                               backgroundColor: stn.isPresent ? Colors.grey.shade400 : AppColors.success,
@@ -479,20 +607,27 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
                             ),
                             icon: _isLocating
                                 ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                                : const Icon(Icons.location_searching),
-                            label: Text(_isLocating ? 'Verifying GPS...' : tr('shift_check_in')),
+                                : const Icon(Icons.fact_check_outlined, size: 19),
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(_isLocating ? 'Checking In...' : tr('shift_check_in'), style: const TextStyle(fontWeight: FontWeight.bold)),
+                            ),
                             onPressed: (stn.isPresent || _isLocating) ? null : _handleCheckIn,
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          height: 46,
                           child: ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(
                               backgroundColor: !stn.isPresent ? Colors.grey.shade400 : AppColors.error,
                               foregroundColor: Colors.white,
                             ),
-                            icon: const Icon(Icons.logout),
-                            label: Text(tr('shift_check_out')),
+                            icon: const Icon(Icons.logout, size: 19),
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(tr('shift_check_out'), style: const TextStyle(fontWeight: FontWeight.bold)),
+                            ),
                             onPressed: !stn.isPresent ? null : _handleCheckOut,
                           ),
                         ),
@@ -508,15 +643,15 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
             Row(
               children: [
                 Expanded(
-                  child: _metricBox(tr('bottles_received'), '${stn.todayBottlesReceived} Bottles', AppColors.primary),
+                  child: _metricBox(tr('bottles_received'), '${stn.todayBottlesReceived} ${tr('bottles_unit')}', AppColors.primary),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: _metricBox(tr('bottles_packed'), '${stn.todayBottlesPacked} Bottles', AppColors.warning),
+                  child: _metricBox(tr('bottles_packed'), '${stn.todayBottlesPacked} ${tr('bottles_unit')}', AppColors.warning),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: _metricBox(tr('crates_ready'), '$inCratesHolding Bottles', Colors.teal),
+                  child: _metricBox(tr('crates_ready'), '$inCratesHolding ${tr('bottles_unit')}', Colors.teal),
                 ),
               ],
             ),
@@ -537,19 +672,19 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
                           child: const Icon(Icons.arrow_downward, color: AppColors.primary, size: 20),
                         ),
                         const SizedBox(width: 10),
-                        const Expanded(
+                        Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '1. Bottles Received',
-                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                                tr('sec1_received_title'),
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
                               Text(
-                                'Customer deposit counter',
-                                style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
+                                tr('sec1_received_sub'),
+                                style: const TextStyle(color: AppColors.textSecondary, fontSize: 11),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -559,8 +694,7 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    const Text('Check the reverse vending machine counter and update count.',
-                        style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+                    Text(tr('sec1_received_hint'), style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
                     const SizedBox(height: 14),
                     Row(
                       children: [
@@ -569,7 +703,7 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
                             controller: _receivedCtrl,
                             keyboardType: TextInputType.number,
                             decoration: const InputDecoration(
-                              hintText: 'e.g. 50 bottles',
+                              hintText: 'e.g. 50',
                               prefixIcon: Icon(Icons.liquor),
                             ),
                           ),
@@ -578,7 +712,7 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
                         ElevatedButton(
                           style: ElevatedButton.styleFrom(minimumSize: const Size(120, 48)),
                           onPressed: _submitReceived,
-                          child: const Text('Save Count'),
+                          child: Text(tr('save_count')),
                         ),
                       ],
                     ),
@@ -942,7 +1076,103 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
             ),
             const SizedBox(height: 20),
 
-            // SECTION 5: TODAY'S LIVE DUTY LOG TIMELINE
+            // SECTION 5: DAMAGED / REJECTED BOTTLES TRACKER
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(color: Colors.brown.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
+                          child: Icon(Icons.broken_image_outlined, color: Colors.brown.shade700, size: 20),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(tr('sec5_damaged_title'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                              Text(tr('sec5_damaged_sub'), style: const TextStyle(color: AppColors.textSecondary, fontSize: 11)),
+                            ],
+                          ),
+                        ),
+                        Chip(
+                          label: Text('${stn.todayBottlesDamaged} ${tr('damaged_bottles')}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                          backgroundColor: Colors.brown.shade50,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: TextField(
+                            controller: _damagedCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(labelText: 'Damaged Count *', prefixIcon: Icon(Icons.numbers)),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          flex: 3,
+                          child: DropdownButtonFormField<String>(
+                            value: _selectedDamageReason,
+                            isExpanded: true,
+                            decoration: const InputDecoration(labelText: 'Reason'),
+                            items: _damageReasons.map((r) => DropdownMenuItem(value: r, child: Text(r, style: const TextStyle(fontSize: 12)))).toList(),
+                            onChanged: (val) {
+                              if (val != null) setState(() => _selectedDamageReason = val);
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _damageNotesCtrl,
+                      decoration: const InputDecoration(labelText: 'Remarks (Optional)', prefixIcon: Icon(Icons.notes)),
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 44,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(backgroundColor: Colors.brown.shade700, foregroundColor: Colors.white),
+                        icon: const Icon(Icons.save_outlined, size: 18),
+                        label: Text(tr('log_damage_btn')),
+                        onPressed: () {
+                          final cnt = int.tryParse(_damagedCtrl.text.trim()) ?? 0;
+                          if (cnt <= 0) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Please enter damaged bottle count > 0.')),
+                            );
+                            return;
+                          }
+                          tracker.addBottlesDamaged(
+                            count: cnt,
+                            reason: _selectedDamageReason,
+                            notes: _damageNotesCtrl.text.trim(),
+                          );
+                          _damagedCtrl.clear();
+                          _damageNotesCtrl.clear();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Logged $cnt damaged bottle(s) ($_selectedDamageReason).'), backgroundColor: Colors.brown.shade700),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+
+            // SECTION 6: TODAY'S LIVE DUTY LOG TIMELINE
             const Text('Today\'s Live Duty & Truck Loading Feed', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
             const SizedBox(height: 8),
 
