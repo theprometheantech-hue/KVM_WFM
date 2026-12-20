@@ -13,6 +13,7 @@ import 'admin_staff_management_screen.dart';
 import 'cash_reconciliation_screen.dart';
 import 'location_details_modal.dart';
 import 'credentials_success_dialog.dart';
+import 'add_employee_sheet.dart';
 import 'login_screen.dart';
 
 class SupervisorMonitorScreen extends StatefulWidget {
@@ -55,493 +56,21 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
   }
 
   void _showAddEmployeeModal({String? preselectedStationId}) {
-    final nameCtrl = TextEditingController();
-    final mobileCtrl = TextEditingController();
-    final emailCtrl = TextEditingController();
-    final machineCodeCtrl = TextEditingController();
-    final stationNameCtrl = TextEditingController();
-    final addressCtrl = TextEditingController();
-    bool showMachineEditor = false;
-    bool isSaving = false;
-    String selectedRole = 'employee';
-    String selectedStationId = preselectedStationId ??
-        (tracker.stations.isNotEmpty ? tracker.stations.first.stationId : 'STN-001');
-
-    showModalBottomSheet(
+    showAddEmployeeSheet(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => StatefulBuilder(
-        builder: (modalCtx, setModalState) {
-          final selectedStation = tracker.stations.firstWhere(
-            (s) => s.stationId == selectedStationId,
-            orElse: () => tracker.stations.isNotEmpty
-                ? tracker.stations.first
-                : StationDutyLog(
-                    stationId: 'STN-001',
-                    stationName: 'Default Station',
-                    machineCode: 'MCH-001',
-                    employeeId: '',
-                    employeeName: 'Unassigned',
-                    isPresent: false,
-                    todayBottlesReceived: 0,
-                    todayBottlesPacked: 0,
-                    todayCratesPacked: 0,
-                    lastUpdatedTime: 'Just now',
-                  ),
-          );
-
-          if (machineCodeCtrl.text.isEmpty && !showMachineEditor) {
-            machineCodeCtrl.text = selectedStation.machineCode;
-            stationNameCtrl.text = selectedStation.stationName;
-            addressCtrl.text = selectedStation.address ?? '';
-          }
-
-          return Container(
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-            ),
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.of(modalCtx).viewInsets.bottom + 16,
-              left: 20,
-              right: 20,
-              top: 12,
-            ),
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.90,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade300,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: Colors.green.shade50,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(Icons.person_add_alt_1, color: Colors.green.shade700, size: 22),
-                    ),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Add New Employee', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-                          Text('Provision credentials & assign to station', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () => Navigator.pop(ctx),
-                    ),
-                  ],
-                ),
-                const Divider(height: 20),
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const Text(
-                          'Admin will auto-generate Corporate Employee ID & temporary login password. The worker is directly assigned to the station.',
-                          style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                        ),
-                        const SizedBox(height: 14),
-                        TextField(
-                          controller: nameCtrl,
-                          autofocus: true,
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                          decoration: InputDecoration(
-                            labelText: 'Full Name *',
-                            hintText: 'e.g. Ramesh Kumar',
-                            prefixIcon: const Icon(Icons.badge_outlined, color: Colors.green),
-                            filled: true,
-                            fillColor: Colors.green.shade50.withOpacity(0.3),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        TextField(
-                          controller: mobileCtrl,
-                          keyboardType: TextInputType.phone,
-                          decoration: InputDecoration(
-                            labelText: 'Mobile Number *',
-                            hintText: 'e.g. 9876543210',
-                            prefixIcon: const Icon(Icons.phone_android_outlined),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        TextField(
-                          controller: emailCtrl,
-                          keyboardType: TextInputType.emailAddress,
-                          decoration: InputDecoration(
-                            labelText: 'Email Address (Optional)',
-                            hintText: 'e.g. ramesh@example.com',
-                            prefixIcon: const Icon(Icons.email_outlined),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        DropdownButtonFormField<String>(
-                          value: selectedRole,
-                          decoration: InputDecoration(
-                            labelText: 'HRMS Role *',
-                            prefixIcon: const Icon(Icons.badge_outlined),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                          ),
-                          items: tracker.isSupervisorRestricted
-                              ? const [
-                                  DropdownMenuItem(value: 'employee', child: Text('Employee (Field Operator)')),
-                                ]
-                              : const [
-                                  DropdownMenuItem(value: 'employee', child: Text('Employee (Field Operator)')),
-                                  DropdownMenuItem(value: 'supervisor', child: Text('Supervisor (Fleet Oversight)')),
-                                  DropdownMenuItem(value: 'manager', child: Text('Manager (Full HRMS Control)')),
-                                ],
-                          onChanged: isSaving
-                              ? null
-                              : (val) {
-                                  if (val != null) setModalState(() => selectedRole = val);
-                                },
-                        ),
-                        const SizedBox(height: 16),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Flexible(
-                              child: Text(
-                                'Assign Station *',
-                                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            InkWell(
-                              onTap: isSaving
-                                  ? null
-                                  : () {
-                                      Navigator.pop(ctx);
-                                      _showAddLocationModal();
-                                    },
-                              borderRadius: BorderRadius.circular(6),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: Colors.teal.shade50,
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: Colors.teal.shade200),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.add_location_alt, size: 14, color: Colors.teal.shade700),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      '+ New Location',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.teal.shade700,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                          decoration: BoxDecoration(
-                            border: Border.all(color: AppColors.border),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
-                              value: selectedStationId,
-                              isExpanded: true,
-                              items: tracker.stations.map((stn) {
-                                final currentWorker = stn.employeeName.isNotEmpty && stn.employeeName != 'Unassigned'
-                                    ? ' (Current: ${stn.employeeName})'
-                                    : ' (Vacant)';
-                                return DropdownMenuItem<String>(
-                                  value: stn.stationId,
-                                  child: Text(
-                                    '${stn.stationName} [${stn.machineCode}]$currentWorker',
-                                    style: const TextStyle(fontSize: 13),
-                                  ),
-                                );
-                              }).toList(),
-                              onChanged: isSaving ? null : (val) {
-                                if (val != null) {
-                                  setModalState(() {
-                                    selectedStationId = val;
-                                    final st = tracker.stations.firstWhere((s) => s.stationId == val);
-                                    machineCodeCtrl.text = st.machineCode;
-                                    stationNameCtrl.text = st.stationName;
-                                    addressCtrl.text = st.address ?? '';
-                                  });
-                                }
-                              },
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        InkWell(
-                          onTap: () {
-                            setModalState(() {
-                              showMachineEditor = !showMachineEditor;
-                              if (showMachineEditor) {
-                                machineCodeCtrl.text = selectedStation.machineCode;
-                                stationNameCtrl.text = selectedStation.stationName;
-                                addressCtrl.text = selectedStation.address ?? '';
-                              }
-                            });
-                          },
-                          borderRadius: BorderRadius.circular(6),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
-                            decoration: BoxDecoration(
-                              color: Colors.blue.shade50.withOpacity(0.5),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: Colors.blue.shade200),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(showMachineEditor ? Icons.keyboard_arrow_up : Icons.tune, size: 18, color: AppColors.primary),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    showMachineEditor ? 'Hide Machine Customization' : 'Customize Machine Details for this Station',
-                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        if (showMachineEditor) ...[
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            margin: const EdgeInsets.only(top: 8),
-                            decoration: BoxDecoration(
-                              color: Colors.grey.shade50,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: Colors.grey.shade300),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: TextField(
-                                        controller: machineCodeCtrl,
-                                        decoration: InputDecoration(
-                                          labelText: 'Machine Code *',
-                                          hintText: 'e.g. MCH-ARN-01',
-                                          prefixIcon: const Icon(Icons.qr_code, size: 18),
-                                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                                          isDense: true,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: TextField(
-                                        controller: stationNameCtrl,
-                                        decoration: InputDecoration(
-                                          labelText: 'Station Name *',
-                                          hintText: 'e.g. Arani Station Hub',
-                                          prefixIcon: const Icon(Icons.location_on, size: 18),
-                                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                                          isDense: true,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 10),
-                                TextField(
-                                  controller: addressCtrl,
-                                  decoration: InputDecoration(
-                                    labelText: 'Landmark / Area / Physical Address',
-                                    hintText: 'e.g. Near Old Bus Stand Platform 2',
-                                    prefixIcon: const Icon(Icons.pin_drop_outlined, size: 18),
-                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                                    isDense: true,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 20),
-
-                        SizedBox(
-                          height: 48,
-                          child: ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.green.shade700,
-                              foregroundColor: Colors.white,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            ),
-                            icon: isSaving
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                                  )
-                                : const Icon(Icons.check_circle_outline, size: 20),
-                            label: Text(
-                              isSaving ? 'Provisioning & Saving...' : 'Provision & Assign Employee',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                            ),
-                            onPressed: isSaving ? null : () async {
-                              final name = nameCtrl.text.trim();
-                              final mobile = mobileCtrl.text.trim();
-                              final email = emailCtrl.text.trim();
-
-                              if (name.isEmpty || mobile.isEmpty) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Please enter Full Name and Mobile Number.')),
-                                );
-                                return;
-                              }
-
-                              final dupEmp = tracker.findDuplicateByMobile(mobile);
-                              if (dupEmp != null) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text('Mobile number already registered to ${dupEmp.fullName} (${dupEmp.employeeId}).'),
-                                    backgroundColor: Colors.redAccent,
-                                  ),
-                                );
-                                return;
-                              }
-
-                              setModalState(() => isSaving = true);
-
-                              final targetStationName = stationNameCtrl.text.trim().isNotEmpty
-                                  ? stationNameCtrl.text.trim()
-                                  : selectedStation.stationName;
-                              final targetMachineCode = machineCodeCtrl.text.trim().isNotEmpty
-                                  ? machineCodeCtrl.text.trim()
-                                  : selectedStation.machineCode;
-                              final targetAddress = addressCtrl.text.trim();
-
-                              final apiRes = await ApiService.adminAddEmployee(
-                                fullName: name,
-                                mobileNumber: mobile,
-                                email: email,
-                                assignedStationId: selectedStationId,
-                                assignedStationName: targetStationName,
-                                machineCode: targetMachineCode,
-                                address: targetAddress,
-                                role: selectedRole,
-                              );
-
-                              if (apiRes != null && apiRes['duplicate'] == true) {
-                                if (ctx.mounted) setModalState(() => isSaving = false);
-                                if (mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text('${apiRes['error'] ?? 'Employee with this mobile already exists.'}'),
-                                      backgroundColor: Colors.redAccent,
-                                    ),
-                                  );
-                                }
-                                return;
-                              }
-
-                              final serverEmp = apiRes?['employee'] as Map<String, dynamic>?;
-                              final serverEmpId = serverEmp?['employeeId']?.toString();
-                              final serverTempPass = serverEmp?['temporaryPassword']?.toString();
-
-                              final createdEmp = tracker.addEmployeeByAdmin(
-                                fullName: name,
-                                mobileNumber: mobile,
-                                email: email,
-                                assignedStationId: selectedStationId,
-                                assignedStationName: targetStationName,
-                                machineCode: targetMachineCode,
-                                address: targetAddress,
-                                role: selectedRole,
-                                serverEmployeeId: serverEmpId,
-                                serverTempPassword: serverTempPass,
-                              );
-
-                              if (showMachineEditor) {
-                                await tracker.updateStationDetails(
-                                  stationId: selectedStationId,
-                                  stationName: targetStationName,
-                                  machineCode: targetMachineCode,
-                                  address: targetAddress,
-                                  employeeId: createdEmp.employeeId,
-                                  employeeName: name,
-                                );
-                              }
-
-                              await tracker.syncWithCloud();
-                              if (mounted) setState(() {});
-
-                              if (ctx.mounted) Navigator.pop(ctx);
-
-                              if (apiRes != null && apiRes['success'] == true && mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text('Employee $name (${createdEmp.employeeId}) saved to Hostinger MySQL!'),
-                                    backgroundColor: Colors.green,
-                                  ),
-                                );
-                              }
-
-                              if (mounted) _showCredentialsModal(createdEmp);
-                            },
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Center(
-                          child: TextButton(
-                            onPressed: isSaving ? null : () => Navigator.pop(ctx),
-                            child: const Text('Cancel', style: TextStyle(color: Colors.grey, fontWeight: FontWeight.w600)),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
+      tracker: tracker,
+      preselectedStationId: preselectedStationId,
+      onCreated: (createdEmp) {
+        if (!mounted) return;
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Employee ${createdEmp.fullName} (${createdEmp.employeeId}) provisioned!'),
+            backgroundColor: Colors.green,
+          ),
+        );
+        _showCredentialsModal(createdEmp);
+      },
     );
   }
 
@@ -2467,9 +1996,10 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
           s.machineCode.toLowerCase().contains(_searchQuery.toLowerCase()) ||
           s.employeeName.toLowerCase().contains(_searchQuery.toLowerCase());
 
+      final isActiveOperator = s.isPresent && s.employeeId.isNotEmpty && s.employeeName != 'Unassigned';
       final matchesFilter = _filter == 'All' ||
-          (_filter == 'Present' && s.isPresent) ||
-          (_filter == 'Absent' && !s.isPresent);
+          (_filter == 'Present' && isActiveOperator) ||
+          (_filter == 'Absent' && !isActiveOperator);
 
       return matchesSearch && matchesFilter;
     }).toList();
@@ -3021,12 +2551,12 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                         children: [
                           Text(
                             tracker.isSupervisorRestricted
-                                ? '${tracker.currentHrmsZone} Zone Summary:'
-                                : (_selectedZone == 'All' ? 'All Zones Summary:' : '$_selectedZone Zone Summary:'),
+                                ? '${tracker.currentHrmsZone} ${tr('zone_summary_label')}:'
+                                : (_selectedZone == 'All' ? '${tr('all_zones_summary')}:' : '$_selectedZone ${tr('zone_summary_label')}:'),
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.indigo),
                           ),
-                          Text('Truck Dispatched: $totalDispatchedBottles btls ($totalDispatchedCrates crates)', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.deepPurple)),
-                          Text('${tr('damaged_bottles')}: $totalDamaged btls', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.brown)),
+                          Text('${tr('truck_dispatched_label')}: $totalDispatchedBottles ${tr('bottles_unit')} ($totalDispatchedCrates ${tr('crates_unit')})', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.deepPurple)),
+                          Text('${tr('damaged_bottles')}: $totalDamaged ${tr('bottles_unit')}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.brown)),
                         ],
                       ),
                     ),
@@ -3071,7 +2601,7 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  'Manual Cash Given to Customers: ₹${totalCashHandedOut.toStringAsFixed(0)} ($totalExchangedBottles btls into machine)',
+                                  '${tr('manual_cash_banner_label')}: ₹${totalCashHandedOut.toStringAsFixed(0)} ($totalExchangedBottles ${tr('bottles_unit')})',
                                   style: TextStyle(fontWeight: FontWeight.bold, color: Colors.green.shade900, fontSize: 13),
                                 ),
                               ),
@@ -3099,6 +2629,7 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                 selectedFilter: _filter,
                 onFilterChanged: (filter) => setState(() => _filter = filter),
                 onViewAllStaff: _showStaffRosterSheet,
+                isTamil: LanguageService().isTamil,
               ),
             ),
 
@@ -3396,6 +2927,7 @@ class _FleetFilterHeaderDelegate extends SliverPersistentHeaderDelegate {
   final String selectedFilter;
   final ValueChanged<String> onFilterChanged;
   final VoidCallback onViewAllStaff;
+  final bool isTamil;
 
   _FleetFilterHeaderDelegate({
     required this.searchController,
@@ -3403,6 +2935,7 @@ class _FleetFilterHeaderDelegate extends SliverPersistentHeaderDelegate {
     required this.selectedFilter,
     required this.onFilterChanged,
     required this.onViewAllStaff,
+    required this.isTamil,
   });
 
   @override
@@ -3531,6 +3064,6 @@ class _FleetFilterHeaderDelegate extends SliverPersistentHeaderDelegate {
 
   @override
   bool shouldRebuild(covariant _FleetFilterHeaderDelegate oldDelegate) {
-    return oldDelegate.selectedFilter != selectedFilter;
+    return oldDelegate.selectedFilter != selectedFilter || oldDelegate.isTamil != isTamil;
   }
 }

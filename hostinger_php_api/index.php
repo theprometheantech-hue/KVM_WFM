@@ -493,12 +493,13 @@ if (($uri === '/api/employee/admin-add' || $uri === '/employee/admin-add') && $m
     }
 
     try {
-        // Guard against duplicate employee mobile numbers (prevents duplicate entries with different IDs)
+        // Guard against duplicate employee mobile numbers and emails (prevents duplicate entries with different IDs)
         $normMobile = preg_replace('/\D+/', '', $mobileNumber);
         if (strlen($normMobile) > 10 && strpos($normMobile, '91') === 0) {
             $normMobile = substr($normMobile, 2);
         }
-        $dupStmt = $pdo->query("SELECT employee_id, full_name, mobile_number FROM employees WHERE role != 'admin'");
+        $normEmail = strtolower(trim($email));
+        $dupStmt = $pdo->query("SELECT employee_id, full_name, mobile_number, email FROM employees WHERE role != 'admin'");
         foreach ($dupStmt->fetchAll() as $existingEmp) {
             $exNorm = preg_replace('/\D+/', '', $existingEmp['mobile_number'] ?? '');
             if (strlen($exNorm) > 10 && strpos($exNorm, '91') === 0) {
@@ -509,7 +510,18 @@ if (($uri === '/api/employee/admin-add' || $uri === '/employee/admin-add') && $m
                 echo json_encode([
                     'success' => false,
                     'duplicate' => true,
-                    'error' => "Employee already exists with this mobile number ({$existingEmp['full_name']} • {$existingEmp['employee_id']})",
+                    'error' => "Mobile number already registered to {$existingEmp['full_name']} ({$existingEmp['employee_id']})",
+                    'existingEmployeeId' => $existingEmp['employee_id']
+                ]);
+                exit();
+            }
+            $exEmail = strtolower(trim($existingEmp['email'] ?? ''));
+            if (!empty($normEmail) && $exEmail === $normEmail) {
+                http_response_code(409);
+                echo json_encode([
+                    'success' => false,
+                    'duplicate' => true,
+                    'error' => "Email already registered to {$existingEmp['full_name']} ({$existingEmp['employee_id']})",
                     'existingEmployeeId' => $existingEmp['employee_id']
                 ]);
                 exit();

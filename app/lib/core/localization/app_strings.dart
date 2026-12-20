@@ -228,8 +228,8 @@ class AppStrings {
       'ta': 'பணியில் உள்ளவர்கள்',
     },
     'absent': {
-      'en': 'Absent / Unattended',
-      'ta': 'பணியாளர் இல்லாதவை',
+      'en': 'Staff Absents',
+      'ta': 'பணியில் இல்லாதோர்',
     },
     'view_all_staff': {
       'en': 'View All Staff',
@@ -436,6 +436,70 @@ class AppStrings {
     'shift_checkout_warning_body': {
       'en': 'Checking out will end your shift for today and automatically log you out of the app.',
       'ta': 'பணியை முடித்தால் இன்றைய ஷிப்ட் நிறைவடைந்து தானாக வெளியேற்றப்படுவீர்கள்.',
+    },
+    'all_zones_summary': {
+      'en': 'All Zones Summary',
+      'ta': 'அனைத்து மண்டல சுருக்கம்',
+    },
+    'zone_summary_label': {
+      'en': 'Zone Summary',
+      'ta': 'மண்டல சுருக்கம்',
+    },
+    'truck_dispatched_label': {
+      'en': 'Truck Dispatched',
+      'ta': 'அனுப்பிய லாரி',
+    },
+    'manual_cash_banner_label': {
+      'en': 'Manual Cash to Customers',
+      'ta': 'வாடிக்கையாளர் ரொக்கம்',
+    },
+    'add_new_employee_title': {
+      'en': 'Add New Employee',
+      'ta': 'புதிய பணியாளர் சேர்க்க',
+    },
+    'provision_credentials_sub': {
+      'en': 'Provision credentials & assign to station',
+      'ta': 'உள்நுழைவு & நிலையம் ஒதுக்கீடு',
+    },
+    'full_name_label': {
+      'en': 'Full Name *',
+      'ta': 'முழு பெயர் *',
+    },
+    'mobile_number_label': {
+      'en': 'Mobile Number *',
+      'ta': 'கைபேசி எண் *',
+    },
+    'email_optional_label': {
+      'en': 'Email Address (Optional)',
+      'ta': 'மின்னஞ்சல் (விருப்பம்)',
+    },
+    'hrms_role_label': {
+      'en': 'HRMS Role *',
+      'ta': 'பதவி *',
+    },
+    'assign_station_label': {
+      'en': 'Assign Station *',
+      'ta': 'நிலையம் ஒதுக்க *',
+    },
+    'assign_zone_label': {
+      'en': 'Assign Zonal Area *',
+      'ta': 'மண்டலம் ஒதுக்க *',
+    },
+    'provision_and_assign_btn': {
+      'en': 'Provision & Assign Employee',
+      'ta': 'சேர்த்து ஒதுக்கவும்',
+    },
+    'customize_machine_btn': {
+      'en': 'Customize Machine Details for this Station',
+      'ta': 'மெஷின் விவரங்களை மாற்ற',
+    },
+    'hide_machine_btn': {
+      'en': 'Hide Machine Customization',
+      'ta': 'மெஷின் விவரங்களை மறை',
+    },
+    'reassign_btn': {
+      'en': 'Reassign',
+      'ta': 'மாற்றவும்',
     },
   };
 

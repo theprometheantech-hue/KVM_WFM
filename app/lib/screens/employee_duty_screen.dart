@@ -206,46 +206,50 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
       await ApiService.ackMissedCheckoutWarning(currentEmp.employeeId);
     }
 
-    // 3. Prompt Shift Check-In confirmation on login if not checked in yet
+    // 3. Prompt Shift Check-In confirmation ONLY once on first login of the day
     if (!tracker.activeStation.isPresent && mounted) {
-      final confirmCheckIn = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Row(
-            children: [
-              const Icon(Icons.fact_check_outlined, color: AppColors.success),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  tr('shift_checkin_prompt_title'),
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+      final shouldPrompt = await tracker.shouldShowTodayCheckInPrompt(tracker.activeEmployeeId);
+      if (shouldPrompt && mounted) {
+        await tracker.markTodayCheckInPromptShown(tracker.activeEmployeeId);
+        final confirmCheckIn = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Row(
+              children: [
+                const Icon(Icons.fact_check_outlined, color: AppColors.success),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    tr('shift_checkin_prompt_title'),
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
                 ),
+              ],
+            ),
+            content: Text(
+              'Station: ${tracker.activeStation.stationName} (${tracker.activeStation.machineCode})\n'
+              'Confirm your presence for today\'s shift to record your attendance time.',
+              style: const TextStyle(fontSize: 13),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(tr('cancel')),
+              ),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: AppColors.success, foregroundColor: Colors.white),
+                icon: const Icon(Icons.check_circle, size: 18),
+                label: Text(tr('confirm_check_in')),
+                onPressed: () => Navigator.pop(ctx, true),
               ),
             ],
           ),
-          content: Text(
-            'Station: ${tracker.activeStation.stationName} (${tracker.activeStation.machineCode})\n'
-            'Confirm your presence for today\'s shift to record your attendance time.',
-            style: const TextStyle(fontSize: 13),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(tr('cancel')),
-            ),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: AppColors.success, foregroundColor: Colors.white),
-              icon: const Icon(Icons.check_circle, size: 18),
-              label: Text(tr('confirm_check_in')),
-              onPressed: () => Navigator.pop(ctx, true),
-            ),
-          ],
-        ),
-      );
-      if (confirmCheckIn == true && mounted) {
-        await _handleCheckIn();
+        );
+        if (confirmCheckIn == true && mounted) {
+          await _handleCheckIn();
+        }
       }
     }
   }
@@ -1076,9 +1080,22 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
             ),
             const SizedBox(height: 20),
 
-            // SECTION 5: DAMAGED / REJECTED BOTTLES TRACKER
+            // SECTION 5: DAMAGED / REJECTED BOTTLES TRACKER (Modern UI)
             Card(
-              child: Padding(
+              elevation: 2,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(color: Colors.deepOrange.shade100),
+              ),
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  gradient: LinearGradient(
+                    colors: [Colors.white, Colors.deepOrange.shade50.withOpacity(0.35)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                ),
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1086,11 +1103,25 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
                     Row(
                       children: [
                         Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(color: Colors.brown.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
-                          child: Icon(Icons.broken_image_outlined, color: Colors.brown.shade700, size: 20),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [Colors.deepOrange.shade400, Colors.red.shade600],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.deepOrange.withOpacity(0.25),
+                                blurRadius: 6,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: const Icon(Icons.delete_sweep_rounded, color: Colors.white, size: 22),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1100,36 +1131,67 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
                             ],
                           ),
                         ),
-                        Chip(
-                          label: Text('${stn.todayBottlesDamaged} ${tr('damaged_bottles')}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                          backgroundColor: Colors.brown.shade50,
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: Colors.deepOrange.shade50,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: Colors.deepOrange.shade200),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.report_gmailerrorred_rounded, size: 14, color: Colors.deepOrange.shade800),
+                              const SizedBox(width: 4),
+                              Text(
+                                '${stn.todayBottlesDamaged} ${tr('damaged_bottles')}',
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.deepOrange.shade900),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    Row(
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: _damagedCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: 'Damaged Count *',
+                        hintText: 'e.g. 12',
+                        prefixIcon: Icon(Icons.recycling_outlined, color: Colors.deepOrange.shade700),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
                       children: [
-                        Expanded(
-                          flex: 2,
-                          child: TextField(
-                            controller: _damagedCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(labelText: 'Damaged Count *', prefixIcon: Icon(Icons.numbers)),
+                        for (final r in [
+                          ('Crushed / Broken', Icons.compress_rounded),
+                          ('Contaminated / Dirty', Icons.cleaning_services_outlined),
+                          ('Cap / Label Rejected', Icons.do_not_disturb_on_outlined),
+                          ('Other', Icons.more_horiz),
+                        ])
+                          ChoiceChip(
+                            avatar: Icon(
+                              r.$2,
+                              size: 15,
+                              color: _selectedDamageReason == r.$1 ? Colors.white : Colors.deepOrange.shade700,
+                            ),
+                            label: Text(
+                              r.$1,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: _selectedDamageReason == r.$1 ? Colors.white : Colors.black87,
+                              ),
+                            ),
+                            selectedColor: Colors.deepOrange.shade600,
+                            backgroundColor: Colors.white,
+                            selected: _selectedDamageReason == r.$1,
+                            onSelected: (_) => setState(() => _selectedDamageReason = r.$1),
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          flex: 3,
-                          child: DropdownButtonFormField<String>(
-                            value: _selectedDamageReason,
-                            isExpanded: true,
-                            decoration: const InputDecoration(labelText: 'Reason'),
-                            items: _damageReasons.map((r) => DropdownMenuItem(value: r, child: Text(r, style: const TextStyle(fontSize: 12)))).toList(),
-                            onChanged: (val) {
-                              if (val != null) setState(() => _selectedDamageReason = val);
-                            },
-                          ),
-                        ),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -1137,14 +1199,18 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
                       controller: _damageNotesCtrl,
                       decoration: const InputDecoration(labelText: 'Remarks (Optional)', prefixIcon: Icon(Icons.notes)),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
                     SizedBox(
                       width: double.infinity,
-                      height: 44,
+                      height: 46,
                       child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(backgroundColor: Colors.brown.shade700, foregroundColor: Colors.white),
-                        icon: const Icon(Icons.save_outlined, size: 18),
-                        label: Text(tr('log_damage_btn')),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.deepOrange.shade700,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        icon: const Icon(Icons.add_task_rounded, size: 19),
+                        label: Text(tr('log_damage_btn'), style: const TextStyle(fontWeight: FontWeight.bold)),
                         onPressed: () {
                           final cnt = int.tryParse(_damagedCtrl.text.trim()) ?? 0;
                           if (cnt <= 0) {
@@ -1161,7 +1227,7 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
                           _damagedCtrl.clear();
                           _damageNotesCtrl.clear();
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Logged $cnt damaged bottle(s) ($_selectedDamageReason).'), backgroundColor: Colors.brown.shade700),
+                            SnackBar(content: Text('Logged $cnt damaged bottle(s) ($_selectedDamageReason).'), backgroundColor: Colors.deepOrange.shade700),
                           );
                         },
                       ),

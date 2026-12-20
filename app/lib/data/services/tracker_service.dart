@@ -619,6 +619,40 @@ class TrackerService extends ChangeNotifier {
     return null;
   }
 
+  RegisteredEmployee? findDuplicateByEmail(String email) {
+    final norm = email.trim().toLowerCase();
+    if (norm.isEmpty) return null;
+    for (final e in registeredEmployees) {
+      if (e.employeeId == 'ADMIN-01') continue;
+      if (e.email.trim().toLowerCase() == norm) return e;
+    }
+    return null;
+  }
+
+  String _todayIstKey() {
+    final ist = DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30));
+    return '${ist.year}-${ist.month.toString().padLeft(2, '0')}-${ist.day.toString().padLeft(2, '0')}';
+  }
+
+  Future<bool> shouldShowTodayCheckInPrompt(String empId) async {
+    if (empId.isEmpty) return false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final lastDate = prefs.getString('shift_checkin_prompt_date_$empId');
+      return lastDate != _todayIstKey();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> markTodayCheckInPromptShown(String empId) async {
+    if (empId.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('shift_checkin_prompt_date_$empId', _todayIstKey());
+    } catch (_) {}
+  }
+
   Future<void> _clearEmployeeFromOtherStationsLocal(String empId, String targetStationId) async {
     if (empId.isEmpty) return;
     final clearedStationIds = <String>[];

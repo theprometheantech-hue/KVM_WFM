@@ -7,6 +7,7 @@ import '../../data/models/onboarding_model.dart';
 import '../../data/services/tracker_service.dart';
 import '../../data/services/api_service.dart';
 import 'credentials_success_dialog.dart';
+import 'add_employee_sheet.dart';
 
 class AdminStaffManagementScreen extends StatefulWidget {
   const AdminStaffManagementScreen({super.key});
@@ -184,438 +185,20 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
   }
 
   void _showAddEmployeeDialog() {
-    final nameCtrl = TextEditingController();
-    final mobileCtrl = TextEditingController();
-    final emailCtrl = TextEditingController();
-    final machineCodeCtrl = TextEditingController();
-    final stationNameCtrl = TextEditingController();
-    final addressCtrl = TextEditingController();
-    bool showMachineEditor = false;
-    bool isSaving = false;
-    String? modalError;
-    String selectedRole = 'employee';
-    String selectedZone = (tracker.isSupervisorRestricted && tracker.currentHrmsZone != 'ALL')
-        ? tracker.currentHrmsZone
-        : 'North';
-    final visibleStns = tracker.visibleStations;
-    String selectedStationId = visibleStns.isNotEmpty
-        ? visibleStns.first.stationId
-        : (tracker.stations.isNotEmpty ? tracker.stations.first.stationId : 'STN-001');
-
-    showDialog(
+    showAddEmployeeSheet(
       context: context,
-      barrierDismissible: false,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          final selectedStation = tracker.stations.firstWhere(
-            (s) => s.stationId == selectedStationId,
-            orElse: () => tracker.stations.first,
-          );
-
-          if (machineCodeCtrl.text.isEmpty && !showMachineEditor) {
-            machineCodeCtrl.text = selectedStation.machineCode;
-            stationNameCtrl.text = selectedStation.stationName;
-            addressCtrl.text = selectedStation.address ?? '';
-          }
-
-          return AlertDialog(
-            title: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: AppColors.primary.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(Icons.person_add_alt_1, color: AppColors.primary),
-                ),
-                const SizedBox(width: 10),
-                const Text('Add New Employee', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-              ],
-            ),
-            content: SingleChildScrollView(
-              child: SizedBox(
-                width: 500,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text(
-                      'Admin Provisioning will auto-generate an Employee ID and temporary login password.',
-                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: nameCtrl,
-                      autofocus: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Full Name *',
-                        hintText: 'e.g. Ramesh Kumar',
-                        prefixIcon: Icon(Icons.badge_outlined),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: mobileCtrl,
-                      keyboardType: TextInputType.phone,
-                      decoration: const InputDecoration(
-                        labelText: 'Mobile Number *',
-                        hintText: 'e.g. 9876543210',
-                        prefixIcon: Icon(Icons.phone_android_outlined),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: emailCtrl,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(
-                        labelText: 'Email Address (Optional)',
-                        hintText: 'e.g. ramesh@example.com',
-                        prefixIcon: Icon(Icons.email_outlined),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    DropdownButtonFormField<String>(
-                      value: selectedRole,
-                      isExpanded: true,
-                      decoration: InputDecoration(
-                        labelText: 'HRMS Role *',
-                        prefixIcon: const Icon(Icons.badge_outlined),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                      ),
-                      items: tracker.isSupervisorRestricted
-                          ? const [
-                              DropdownMenuItem(value: 'employee', child: Text('Employee (Field Operator)')),
-                            ]
-                          : const [
-                              DropdownMenuItem(value: 'employee', child: Text('Employee (Field Operator)')),
-                              DropdownMenuItem(value: 'supervisor', child: Text('Supervisor (Zonal Oversight)')),
-                              DropdownMenuItem(value: 'manager', child: Text('Manager (Full HRMS Control)')),
-                            ],
-                      onChanged: (val) {
-                        if (val != null) setDialogState(() => selectedRole = val);
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    if (selectedRole == 'supervisor') ...[
-                      DropdownButtonFormField<String>(
-                        value: selectedZone,
-                        isExpanded: true,
-                        decoration: InputDecoration(
-                          labelText: 'Assign Zonal Area *',
-                          prefixIcon: const Icon(Icons.map_outlined),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                        ),
-                        items: kZones.map((z) => DropdownMenuItem(value: z, child: Text('$z Zone'))).toList(),
-                        onChanged: (val) {
-                          if (val != null) setDialogState(() => selectedZone = val);
-                        },
-                      ),
-                    ] else if (selectedRole == 'manager') ...[
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: Colors.indigo.shade50,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.indigo.shade200),
-                        ),
-                        child: const Text(
-                          'Manager oversees all Zonal Areas (North, South, East, West) and Supervisors.',
-                          style: TextStyle(fontSize: 12, color: Colors.indigo, fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ] else ...[
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Expanded(
-                            child: Text(
-                              'Assign Station Location *',
-                              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          TextButton.icon(
-                            style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            ),
-                            icon: const Icon(Icons.add_location_alt, size: 15),
-                            label: const Text('+ New Location', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                            onPressed: () {
-                              Navigator.pop(dialogCtx);
-                              _showAddLocationDialog();
-                            },
-                          ),
-                        ],
-                      ),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: AppColors.border),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: selectedStationId,
-                          isExpanded: true,
-                          items: tracker.stations.map((stn) {
-                            final currentWorker = stn.employeeName.isNotEmpty && stn.employeeName != 'Unassigned'
-                                ? ' (Current: ${stn.employeeName})'
-                                : ' (Vacant)';
-                            return DropdownMenuItem<String>(
-                              value: stn.stationId,
-                              child: Text(
-                                '${stn.stationName} [${stn.machineCode}]$currentWorker',
-                                style: const TextStyle(fontSize: 13),
-                              ),
-                            );
-                          }).toList(),
-                          onChanged: (val) {
-                            if (val != null) {
-                              setDialogState(() {
-                                selectedStationId = val;
-                                final st = tracker.stations.firstWhere((s) => s.stationId == val);
-                                machineCodeCtrl.text = st.machineCode;
-                                stationNameCtrl.text = st.stationName;
-                                addressCtrl.text = st.address ?? '';
-                              });
-                            }
-                          },
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    // Inline Machine Customization Toggle
-                    InkWell(
-                      onTap: () {
-                        setDialogState(() {
-                          showMachineEditor = !showMachineEditor;
-                          if (showMachineEditor) {
-                            machineCodeCtrl.text = selectedStation.machineCode;
-                            stationNameCtrl.text = selectedStation.stationName;
-                            addressCtrl.text = selectedStation.address ?? '';
-                          }
-                        });
-                      },
-                      borderRadius: BorderRadius.circular(6),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-                        child: Row(
-                          children: [
-                            Icon(showMachineEditor ? Icons.keyboard_arrow_up : Icons.tune, size: 16, color: AppColors.primary),
-                            const SizedBox(width: 6),
-                            Text(
-                              showMachineEditor ? 'Hide Machine Customization' : 'Customize Machine Details for this Station',
-                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    if (showMachineEditor) ...[
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        margin: const EdgeInsets.only(top: 6),
-                        decoration: BoxDecoration(
-                          color: Colors.blue.shade50.withOpacity(0.6),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.blue.shade200),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: TextField(
-                                    controller: machineCodeCtrl,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Machine Code *',
-                                      hintText: 'e.g. MCH-ARN-01',
-                                      prefixIcon: Icon(Icons.qr_code, size: 18),
-                                      isDense: true,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: TextField(
-                                    controller: stationNameCtrl,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Station Name *',
-                                      hintText: 'e.g. Arani Station Hub',
-                                      prefixIcon: Icon(Icons.location_on, size: 18),
-                                      isDense: true,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            TextField(
-                              controller: addressCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Landmark / Area / Physical Address',
-                                hintText: 'e.g. Near Old Bus Stand Platform 2',
-                                prefixIcon: Icon(Icons.pin_drop_outlined, size: 18),
-                                isDense: true,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      ],
-                    ],
-                    if (modalError != null) ...[
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: Colors.red.shade50,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.red.shade300),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.error_outline, color: Colors.redAccent, size: 18),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                modalError!,
-                                style: TextStyle(color: Colors.red.shade900, fontSize: 12, fontWeight: FontWeight.w600),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: isSaving ? null : () => Navigator.pop(dialogCtx),
-                child: const Text('Cancel'),
-              ),
-              ElevatedButton.icon(
-                icon: isSaving
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                      )
-                    : const Icon(Icons.check_circle_outline, size: 18),
-                label: Text(isSaving ? 'Saving...' : 'Provision & Assign'),
-                onPressed: isSaving ? null : () async {
-                  final name = nameCtrl.text.trim();
-                  final mobile = mobileCtrl.text.trim();
-                  final email = emailCtrl.text.trim();
-
-                  if (name.isEmpty || mobile.isEmpty) {
-                    setDialogState(() => modalError = 'Please enter Full Name and Mobile Number.');
-                    return;
-                  }
-
-                  final dupEmp = tracker.findDuplicateByMobile(mobile);
-                  if (dupEmp != null) {
-                    setDialogState(() => modalError = 'Mobile number already registered to ${dupEmp.fullName} (${dupEmp.employeeId}).');
-                    return;
-                  }
-
-                  setDialogState(() {
-                    modalError = null;
-                    isSaving = true;
-                  });
-
-                  final targetStationName = stationNameCtrl.text.trim().isNotEmpty
-                      ? stationNameCtrl.text.trim()
-                      : selectedStation.stationName;
-                  final targetMachineCode = machineCodeCtrl.text.trim().isNotEmpty
-                      ? machineCodeCtrl.text.trim()
-                      : selectedStation.machineCode;
-                  final targetAddress = addressCtrl.text.trim();
-
-                  // 1. Provision in Hostinger MySQL first so client & DB share the exact same ID
-                  final apiRes = await ApiService.adminAddEmployee(
-                    fullName: name,
-                    mobileNumber: mobile,
-                    email: email,
-                    assignedStationId: selectedRole == 'employee' ? selectedStationId : '',
-                    assignedStationName: selectedRole == 'supervisor'
-                        ? '$selectedZone Zone'
-                        : (selectedRole == 'manager' ? 'All Zones (Manager)' : targetStationName),
-                    machineCode: selectedRole == 'employee' ? targetMachineCode : '',
-                    address: targetAddress,
-                    role: selectedRole,
-                    assignedZone: selectedRole == 'manager' ? 'ALL' : selectedZone,
-                  );
-
-                  if (apiRes != null && apiRes['duplicate'] == true) {
-                    if (dialogCtx.mounted) {
-                      setDialogState(() {
-                        isSaving = false;
-                        modalError = '${apiRes['error'] ?? 'Employee with this mobile already exists.'}';
-                      });
-                    }
-                    return;
-                  }
-
-                  final serverEmp = apiRes?['employee'] as Map<String, dynamic>?;
-                  final serverEmpId = serverEmp?['employeeId']?.toString();
-                  final serverTempPass = serverEmp?['temporaryPassword']?.toString();
-
-                  // 2. Save locally using the authoritative backend ID
-                  final createdEmp = tracker.addEmployeeByAdmin(
-                    fullName: name,
-                    mobileNumber: mobile,
-                    email: email,
-                    assignedStationId: selectedStationId,
-                    assignedStationName: targetStationName,
-                    machineCode: targetMachineCode,
-                    address: targetAddress,
-                    role: selectedRole,
-                    assignedZone: selectedRole == 'manager' ? 'ALL' : selectedZone,
-                    serverEmployeeId: serverEmpId,
-                    serverTempPassword: serverTempPass,
-                  );
-
-                  // 3. Persist machine details if customized
-                  if (showMachineEditor && selectedRole == 'employee') {
-                    await tracker.updateStationDetails(
-                      stationId: selectedStationId,
-                      stationName: targetStationName,
-                      machineCode: targetMachineCode,
-                      address: targetAddress,
-                      employeeId: createdEmp.employeeId,
-                      employeeName: name,
-                    );
-                  }
-
-                  await tracker.syncWithCloud();
-                  if (dialogCtx.mounted) Navigator.pop(dialogCtx);
-                  if (mounted) setState(() {});
-
-                  if (apiRes != null && apiRes['success'] == true && mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Employee $name (${createdEmp.employeeId}) saved to Hostinger MySQL!'),
-                        backgroundColor: Colors.green,
-                      ),
-                    );
-                  }
-
-                  if (mounted) _showCredentialsDialog(createdEmp);
-                },
-              ),
-            ],
-          );
-        },
-      ),
+      tracker: tracker,
+      onCreated: (createdEmp) {
+        if (!mounted) return;
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Employee ${createdEmp.fullName} (${createdEmp.employeeId}) provisioned!'),
+            backgroundColor: Colors.green,
+          ),
+        );
+        _showCredentialsDialog(createdEmp);
+      },
     );
   }
 
@@ -699,21 +282,21 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                   onChanged: (val) => setState(() => _search = val),
                 );
                 final addEmpBtn = SizedBox(
-                  height: 42,
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
+                  height: 40,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      backgroundColor: Colors.green.shade700,
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size(0, 42),
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      foregroundColor: Colors.green.shade800,
+                      backgroundColor: Colors.green.shade50.withOpacity(0.4),
+                      side: BorderSide(color: Colors.green.shade600, width: 1.2),
+                      minimumSize: const Size(0, 40),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                     ),
-                    icon: const Icon(Icons.person_add, size: 17),
+                    icon: const Icon(Icons.person_add, size: 16),
                     label: FittedBox(
                       fit: BoxFit.scaleDown,
-                      child: Text(tr('add_employee'), maxLines: 1, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      child: Text(tr('add_employee'), maxLines: 1, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
                     ),
                     onPressed: _showAddEmployeeDialog,
                   ),
