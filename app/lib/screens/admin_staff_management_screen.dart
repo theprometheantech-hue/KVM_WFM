@@ -9,6 +9,8 @@ import '../../data/services/api_service.dart';
 import 'credentials_success_dialog.dart';
 import 'add_employee_sheet.dart';
 import 'manage_hubs_sheet.dart';
+import 'edit_staff_sheet.dart';
+import 'manage_hubs_sheet.dart';
 
 class AdminStaffManagementScreen extends StatefulWidget {
   const AdminStaffManagementScreen({super.key});
@@ -50,14 +52,18 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
       if (apps != null && mounted) {
         for (final app in apps) {
           final empId = app['employeeId'] ?? '';
-          final exists = tracker.registeredEmployees.any((e) => e.employeeId == empId);
-          if (!exists && empId.isNotEmpty) {
+          final idx = tracker.registeredEmployees.indexWhere((e) => e.employeeId == empId);
+          final parsedRole = (app['role'] ?? (empId.toString().startsWith('SUP-') ? 'supervisor' : (empId.toString().startsWith('MGR-') ? 'manager' : 'employee'))).toString();
+          final parsedZone = (app['assignedZone'] ?? 'North').toString();
+          if (idx == -1 && empId.isNotEmpty) {
             tracker.registerNewEmployee(
               RegisteredEmployee(
                 employeeId: empId,
                 fullName: app['fullName'] ?? 'Staff',
                 mobileNumber: app['mobileNumber'] ?? '',
                 email: app['email'] ?? '',
+                role: parsedRole,
+                assignedZone: parsedZone,
                 assignedStationId: app['assignedStationId'],
                 assignedStationName: app['assignedStationName'] ?? 'Assigned Station',
                 password: app['temporaryPassword'] ?? 'Kvm@2026',
@@ -67,6 +73,16 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                 onboardingStatus: 'VERIFIED',
                 registeredAt: DateTime.tryParse(app['submittedAt'] ?? '') ?? DateTime.now(),
               ),
+            );
+          } else if (idx != -1) {
+            tracker.registeredEmployees[idx] = tracker.registeredEmployees[idx].copyWith(
+              fullName: app['fullName']?.toString(),
+              mobileNumber: app['mobileNumber']?.toString(),
+              email: app['email']?.toString(),
+              role: parsedRole,
+              assignedZone: parsedZone,
+              assignedStationId: app['assignedStationId']?.toString(),
+              assignedStationName: app['assignedStationName']?.toString(),
             );
           }
         }
@@ -309,11 +325,36 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                   ),
                 );
 
+                final manageHubsBtn = SizedBox(
+                  height: 40,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      foregroundColor: Colors.indigo.shade800,
+                      backgroundColor: Colors.indigo.shade50.withOpacity(0.4),
+                      side: BorderSide(color: Colors.indigo.shade400, width: 1.2),
+                      minimumSize: const Size(0, 40),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                    ),
+                    icon: const Icon(Icons.hub_rounded, size: 16),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(tr('manage_hubs'), maxLines: 1, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                    ),
+                    onPressed: () => showManageHubsSheet(context),
+                  ),
+                );
+
                 if (isWide) {
                   return Row(
                     children: [
                       Expanded(child: searchField),
                       const SizedBox(width: 10),
+                      if (!tracker.isSupervisorRestricted) ...[
+                        manageHubsBtn,
+                        const SizedBox(width: 8),
+                      ],
                       addEmpBtn,
                     ],
                   );
@@ -323,7 +364,15 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                   children: [
                     searchField,
                     const SizedBox(height: 10),
-                    addEmpBtn,
+                    Row(
+                      children: [
+                        if (!tracker.isSupervisorRestricted) ...[
+                          Expanded(child: manageHubsBtn),
+                          const SizedBox(width: 8),
+                        ],
+                        Expanded(child: addEmpBtn),
+                      ],
+                    ),
                   ],
                 );
               },
@@ -399,6 +448,11 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                     itemBuilder: (context, idx) {
                       final emp = employees[idx];
                       final stationName = emp.assignedStationName ?? 'Unassigned';
+                      final upId = emp.employeeId.toUpperCase();
+                      final isSup = emp.role == 'supervisor' || upId.startsWith('SUP-');
+                      final isMgr = emp.role == 'manager' || upId.startsWith('MGR-');
+                      final roleLabel = isMgr ? 'Manager' : (isSup ? 'Hub Supervisor' : 'Field Operator');
+                      final roleColor = isMgr ? Colors.deepPurple : (isSup ? Colors.indigo : Colors.teal);
 
                       return Card(
                         elevation: 1.5,
@@ -413,10 +467,10 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                                 children: [
                                   CircleAvatar(
                                     radius: 22,
-                                    backgroundColor: AppColors.primary.withOpacity(0.12),
+                                    backgroundColor: roleColor.withOpacity(0.12),
                                     child: Text(
                                       emp.fullName.isNotEmpty ? emp.fullName[0].toUpperCase() : 'E',
-                                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.primary),
+                                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: roleColor),
                                     ),
                                   ),
                                   const SizedBox(width: 12),
@@ -437,15 +491,15 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                                             Container(
                                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                               decoration: BoxDecoration(
-                                                color: Colors.green.shade100,
+                                                color: roleColor.withOpacity(0.12),
                                                 borderRadius: BorderRadius.circular(6),
                                               ),
                                               child: Text(
-                                                'ACTIVE',
+                                                roleLabel,
                                                 style: TextStyle(
                                                   fontSize: 10,
                                                   fontWeight: FontWeight.bold,
-                                                  color: Colors.green.shade900,
+                                                  color: roleColor,
                                                 ),
                                               ),
                                             ),
@@ -472,18 +526,30 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                                 width: double.infinity,
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                 decoration: BoxDecoration(
-                                  color: Colors.blue.shade50,
+                                  color: isSup || isMgr ? Colors.indigo.shade50 : Colors.blue.shade50,
                                   borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: Colors.blue.shade200),
+                                  border: Border.all(color: isSup || isMgr ? Colors.indigo.shade200 : Colors.blue.shade200),
                                 ),
                                 child: Row(
                                   children: [
-                                    const Icon(Icons.location_on, size: 14, color: AppColors.primary),
+                                    Icon(
+                                      isSup || isMgr ? Icons.hub_outlined : Icons.location_on,
+                                      size: 14,
+                                      color: isSup || isMgr ? Colors.indigo.shade700 : AppColors.primary,
+                                    ),
                                     const SizedBox(width: 6),
                                     Expanded(
                                       child: Text(
-                                        'Station: $stationName',
-                                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary),
+                                        isMgr
+                                            ? 'Scope: All Hubs & Staff'
+                                            : (isSup
+                                                ? '${tr('assigned_hubs_label')}: ${emp.assignedZone}'
+                                                : 'Station: $stationName'),
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                          color: isSup || isMgr ? Colors.indigo.shade800 : AppColors.primary,
+                                        ),
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
@@ -513,44 +579,55 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                                     ],
                                   ),
                                   const SizedBox(height: 10),
-                                  Row(
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
                                     children: [
-                                      Expanded(
-                                        child: ElevatedButton.icon(
+                                      if (!tracker.isSupervisorRestricted)
+                                        OutlinedButton.icon(
+                                          style: OutlinedButton.styleFrom(
+                                            foregroundColor: Colors.indigo.shade800,
+                                            side: BorderSide(color: Colors.indigo.shade300),
+                                            minimumSize: const Size(0, 34),
+                                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                                          ),
+                                          icon: const Icon(Icons.edit_outlined, size: 15),
+                                          label: Text(tr('edit_staff'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                          onPressed: () => showEditStaffSheet(context, emp),
+                                        ),
+                                      if (!isMgr)
+                                        ElevatedButton.icon(
                                           style: ElevatedButton.styleFrom(
                                             backgroundColor: Colors.grey.shade100,
                                             foregroundColor: Colors.black87,
                                             elevation: 0,
-                                            minimumSize: const Size(0, 36),
-                                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                                            minimumSize: const Size(0, 34),
+                                            padding: const EdgeInsets.symmetric(horizontal: 10),
                                           ),
                                           icon: const Icon(Icons.swap_horiz, size: 15),
-                                          label: const FittedBox(fit: BoxFit.scaleDown, child: Text('Reassign', style: TextStyle(fontSize: 12))),
-                                          onPressed: () {
-                                            _showReassignDialog(emp);
-                                          },
+                                          label: Text(
+                                            isSup ? tr('change_hubs') : tr('change_station'),
+                                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                          ),
+                                          onPressed: () => showEditStaffSheet(context, emp, focusAssignmentOnly: true),
                                         ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: OutlinedButton.icon(
+                                      if (!isSup && !isMgr)
+                                        OutlinedButton.icon(
                                           style: OutlinedButton.styleFrom(
-                                            minimumSize: const Size(0, 36),
-                                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                                            minimumSize: const Size(0, 34),
+                                            padding: const EdgeInsets.symmetric(horizontal: 10),
                                           ),
                                           icon: const Icon(Icons.timeline, size: 15),
-                                          label: const FittedBox(fit: BoxFit.scaleDown, child: Text('Work History', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold))),
+                                          label: const Text('Work History', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                                           onPressed: () => _showStaffWorkHistoryModal(emp),
                                         ),
-                                      ),
-                                      if (!tracker.isSupervisorRestricted) ...[
-                                        const SizedBox(width: 4),
+                                      if (!tracker.isSupervisorRestricted)
                                         IconButton(
                                           tooltip: 'Remove Staff',
                                           icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
                                           onPressed: () => _confirmDeleteEmployee(emp),
                                         ),
-                                      ],
                                     ],
                                   ),
                                 ],
@@ -827,90 +904,6 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
             child: const Text('Yes, Remove'),
           ),
         ],
-      ),
-    );
-  }
-
-  void _showReassignDialog(RegisteredEmployee emp) {
-    String targetStationId = emp.assignedStationId ?? (tracker.stations.isNotEmpty ? tracker.stations.first.stationId : 'STN-001');
-
-    showDialog(
-      context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: Text('Reassign ${emp.fullName}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Select new working station location:'),
-              const SizedBox(height: 12),
-              DropdownButton<String>(
-                value: targetStationId,
-                isExpanded: true,
-                items: tracker.stations.map((stn) {
-                  final isCurrent = stn.stationId == emp.assignedStationId;
-                  return DropdownMenuItem<String>(
-                    value: stn.stationId,
-                    child: Text(
-                      isCurrent ? '${stn.stationName} (Current)' : stn.stationName,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
-                        color: isCurrent ? Colors.grey.shade600 : Colors.black87,
-                      ),
-                    ),
-                  );
-                }).toList(),
-                onChanged: (val) {
-                  if (val != null) {
-                    setDialogState(() => targetStationId = val);
-                  }
-                },
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogCtx),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                final stn = tracker.stations.firstWhere((s) => s.stationId == targetStationId);
-                Navigator.pop(dialogCtx);
-
-                // Use tracker.updateStationDetails so previous station & local prefs overrides are cleared 1-to-1
-                await tracker.updateStationDetails(
-                  stationId: targetStationId,
-                  stationName: stn.stationName,
-                  machineCode: stn.machineCode,
-                  address: stn.address,
-                  employeeId: emp.employeeId,
-                  employeeName: emp.fullName,
-                );
-                tracker.assignEmployeeToStation(
-                  empId: emp.employeeId,
-                  empName: emp.fullName,
-                  stationId: targetStationId,
-                );
-
-                await tracker.syncWithCloud();
-                if (mounted) setState(() {});
-
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('${emp.fullName} reassigned to ${stn.stationName} (Previous location cleared)'),
-                      backgroundColor: Colors.green,
-                    ),
-                  );
-                }
-              },
-              child: const Text('Reassign'),
-            ),
-          ],
-        ),
       ),
     );
   }

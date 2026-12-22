@@ -40,7 +40,18 @@ class RegisteredEmployee {
     return diff >= 90; // 3 months expiry
   }
 
+  List<String> get assignedHubsList {
+    return assignedZone
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty && e.toUpperCase() != 'ALL' && e != 'Unassigned')
+        .toList();
+  }
+
   RegisteredEmployee copyWith({
+    String? fullName,
+    String? mobileNumber,
+    String? email,
     String? password,
     bool? isTemporaryPassword,
     DateTime? passwordSetDate,
@@ -54,9 +65,9 @@ class RegisteredEmployee {
   }) {
     return RegisteredEmployee(
       employeeId: employeeId,
-      fullName: fullName,
-      mobileNumber: mobileNumber,
-      email: email,
+      fullName: fullName ?? this.fullName,
+      mobileNumber: mobileNumber ?? this.mobileNumber,
+      email: email ?? this.email,
       role: role ?? this.role,
       assignedZone: assignedZone ?? this.assignedZone,
       assignedStationId: assignedStationId ?? this.assignedStationId,

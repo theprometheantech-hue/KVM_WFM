@@ -1008,5 +1008,41 @@ class ApiService {
       return {'success': false, 'error': e.toString()};
     }
   }
+
+  static Future<Map<String, dynamic>> updateEmployeeDetails({
+    required String employeeId,
+    required String fullName,
+    required String mobileNumber,
+    required String email,
+    required String role,
+    String assignedStationId = '',
+    String assignedStationName = 'Unassigned',
+    String assignedZone = 'North',
+    String hrmsRole = 'admin',
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/employee/update'),
+        headers: {'Content-Type': 'application/json', 'X-Hrms-Role': hrmsRole},
+        body: jsonEncode({
+          'employeeId': employeeId,
+          'fullName': fullName,
+          'mobileNumber': mobileNumber,
+          'email': email,
+          'role': role,
+          'assignedStationId': assignedStationId,
+          'assignedStationName': assignedStationName,
+          'assignedZone': assignedZone,
+        }),
+      ).timeout(const Duration(seconds: 10));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 && data['success'] == true) {
+        return {'success': true, 'employee': data['employee']};
+      }
+      return {'success': false, 'error': data['error'] ?? 'Failed to update employee'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
 }
 

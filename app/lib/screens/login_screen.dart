@@ -77,16 +77,23 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
     }
 
     if (_selectedRole == 'admin') {
-      // Secure Admin Authentication
+      // Secure Admin / Manager / Supervisor Authentication
       final adminUser = tracker.findEmployeeByLogin(id, pass);
-      final isAdminMatch = (adminUser != null && adminUser.employeeId == 'ADMIN-01') ||
-          ((id.toLowerCase() == 'admin@kvm.com' || id.toLowerCase() == 'admin-01' || id.toLowerCase() == 'admin') &&
-              pass == 'Password123');
+      final isMasterAdmin = (id.toLowerCase() == 'admin@kvm.com' || id.toLowerCase() == 'admin-01' || id.toLowerCase() == 'admin') &&
+          pass == 'Password123';
+      final isAdminUser = adminUser != null && adminUser.employeeId == 'ADMIN-01';
+      final isLeadershipUser = adminUser != null &&
+          (adminUser.employeeId.toUpperCase().startsWith('SUP-') ||
+           adminUser.employeeId.toUpperCase().startsWith('MGR-') ||
+           adminUser.role == 'supervisor' ||
+           adminUser.role == 'manager');
 
-      if (isAdminMatch) {
+      if (isMasterAdmin || isAdminUser) {
         if (_rememberMe) {
           await tracker.saveLoginSession(
             role: 'supervisor',
+            hrmsRole: 'admin',
+            hrmsZone: 'ALL',
             userId: 'ADMIN-01',
             userName: 'System Administrator',
             rememberId: true,
@@ -115,10 +122,54 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
           context,
           MaterialPageRoute(builder: (_) => const SupervisorMonitorScreen()),
         );
+      } else if (isLeadershipUser) {
+        if (adminUser.isTemporaryPassword) {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(
+              builder: (_) => ChangePasswordScreen(employeeId: adminUser.employeeId, isForcedFirstTime: true),
+            ),
+          );
+          return;
+        }
+        final isMgr = adminUser.employeeId.toUpperCase().startsWith('MGR-') || adminUser.role == 'manager';
+        final resolvedRole = isMgr ? 'manager' : 'supervisor';
+        final resolvedZone = isMgr ? 'ALL' : adminUser.assignedZone;
+        if (_rememberMe) {
+          await tracker.saveLoginSession(
+            role: 'supervisor',
+            hrmsRole: resolvedRole,
+            hrmsZone: resolvedZone,
+            userId: adminUser.employeeId,
+            userName: adminUser.fullName,
+            rememberId: true,
+            loginIdentifier: id,
+            password: pass,
+            loginTab: 'admin',
+          );
+        } else {
+          await tracker.setRememberMeEnabled(false);
+          tracker.currentRole = 'supervisor';
+          tracker.activeEmployeeName = adminUser.fullName;
+          tracker.activeEmployeeId = adminUser.employeeId;
+        }
+        tracker.currentHrmsRole = resolvedRole;
+        tracker.currentHrmsZone = resolvedZone;
+        ApiService.postLoginTrack(
+          employeeId: adminUser.employeeId,
+          fullName: adminUser.fullName,
+          role: resolvedRole,
+          zone: resolvedZone,
+        );
+        if (!mounted) return;
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const SupervisorMonitorScreen()),
+        );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Invalid Admin credentials. Access denied.'),
+            content: Text('Invalid Admin / Supervisor credentials. Access denied.'),
             backgroundColor: AppColors.error,
           ),
         );
@@ -174,54 +225,62 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
           return;
         }
 
-        // Successful employee login
-        // Match station by ID first, then by name
+        final isMgr = emp.employeeId.toUpperCase().startsWith('MGR-') || emp.role == 'manager';
+        final isSup = emp.employeeId.toUpperCase().startsWith('SUP-') || emp.role == 'supervisor';
+
+        // Match station ONLY for Field Operators (Supervisors & Managers are Hub-based, never fixed to a station)
         String targetStationId = 'STN-001';
-        if (emp.assignedStationId != null && emp.assignedStationId!.isNotEmpty) {
-          final idMatch = tracker.stations.where((s) => s.stationId == emp.assignedStationId);
-          if (idMatch.isNotEmpty) {
-            targetStationId = idMatch.first.stationId;
+        if (!isMgr && !isSup) {
+          if (emp.assignedStationId != null && emp.assignedStationId!.isNotEmpty) {
+            final idMatch = tracker.stations.where((s) => s.stationId == emp.assignedStationId);
+            if (idMatch.isNotEmpty) {
+              targetStationId = idMatch.first.stationId;
+            } else if (emp.assignedStationName != null && emp.assignedStationName!.isNotEmpty) {
+              final nameMatch = tracker.stations.where(
+                (s) => s.stationName.toLowerCase().contains(emp.assignedStationName!.toLowerCase()) ||
+                       emp.assignedStationName!.toLowerCase().contains(s.stationName.toLowerCase()),
+              );
+              if (nameMatch.isNotEmpty) {
+                targetStationId = nameMatch.first.stationId;
+              }
+            }
           } else if (emp.assignedStationName != null && emp.assignedStationName!.isNotEmpty) {
-            final nameMatch = tracker.stations.where(
+            final matchedStn = tracker.stations.firstWhere(
               (s) => s.stationName.toLowerCase().contains(emp.assignedStationName!.toLowerCase()) ||
                      emp.assignedStationName!.toLowerCase().contains(s.stationName.toLowerCase()),
+              orElse: () => tracker.stations.first,
             );
-            if (nameMatch.isNotEmpty) {
-              targetStationId = nameMatch.first.stationId;
-            }
+            targetStationId = matchedStn.stationId;
+          } else if (tracker.stations.isNotEmpty) {
+            targetStationId = tracker.stations.first.stationId;
           }
-        } else if (emp.assignedStationName != null && emp.assignedStationName!.isNotEmpty) {
-          final matchedStn = tracker.stations.firstWhere(
-            (s) => s.stationName.toLowerCase().contains(emp.assignedStationName!.toLowerCase()) ||
-                   emp.assignedStationName!.toLowerCase().contains(s.stationName.toLowerCase()),
-            orElse: () => tracker.stations.first,
-          );
-          targetStationId = matchedStn.stationId;
-        } else if (tracker.stations.isNotEmpty) {
-          targetStationId = tracker.stations.first.stationId;
         }
+
+        final resolvedHrmsRole = isMgr ? 'manager' : (isSup ? 'supervisor' : 'employee');
+        final resolvedHrmsZone = isMgr ? 'ALL' : emp.assignedZone;
 
         if (_rememberMe) {
           await tracker.saveLoginSession(
-            role: 'employee',
+            role: (isMgr || isSup) ? 'supervisor' : 'employee',
+            hrmsRole: resolvedHrmsRole,
+            hrmsZone: resolvedHrmsZone,
             userId: emp.employeeId,
             userName: emp.fullName,
-            stationId: targetStationId,
+            stationId: (!isMgr && !isSup) ? targetStationId : null,
             rememberId: true,
             loginIdentifier: id,
             password: pass,
-            loginTab: 'employee',
+            loginTab: (isMgr || isSup) ? 'admin' : 'employee',
           );
         } else {
           await tracker.setRememberMeEnabled(false);
-          tracker.currentRole = 'employee';
+          tracker.currentRole = (isMgr || isSup) ? 'supervisor' : 'employee';
           tracker.activeEmployeeName = emp.fullName;
           tracker.activeEmployeeId = emp.employeeId;
-          tracker.activeStationId = targetStationId;
+          if (!isMgr && !isSup) {
+            tracker.activeStationId = targetStationId;
+          }
         }
-
-        final isMgr = emp.employeeId.toUpperCase().startsWith('MGR-') || emp.role == 'manager';
-        final isSup = emp.employeeId.toUpperCase().startsWith('SUP-') || emp.role == 'supervisor';
 
         if (!isMgr && !isSup) {
           tracker.assignEmployeeToStation(
@@ -234,13 +293,13 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
         if (!mounted) return;
         if (isMgr || isSup) {
           tracker.currentRole = 'supervisor';
-          tracker.currentHrmsRole = isMgr ? 'manager' : 'supervisor';
-          tracker.currentHrmsZone = isMgr ? 'ALL' : emp.assignedZone;
+          tracker.currentHrmsRole = resolvedHrmsRole;
+          tracker.currentHrmsZone = resolvedHrmsZone;
           ApiService.postLoginTrack(
             employeeId: emp.employeeId,
             fullName: emp.fullName,
-            role: tracker.currentHrmsRole,
-            zone: tracker.currentHrmsZone,
+            role: resolvedHrmsRole,
+            zone: resolvedHrmsZone,
           );
           Navigator.pushReplacement(
             context,
@@ -543,7 +602,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                 ),
                 const Center(
                   child: Text(
-                    'KVM WFM • Version 1.2.0',
+                    'KVM WFM • Version 1.2.1',
                     style: TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.w500),
                   ),
                 ),

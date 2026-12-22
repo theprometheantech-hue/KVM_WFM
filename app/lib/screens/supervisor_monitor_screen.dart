@@ -17,6 +17,7 @@ import 'add_employee_sheet.dart';
 import 'leave_management_sheet.dart';
 import 'activity_and_complaints_sheets.dart';
 import 'manage_hubs_sheet.dart';
+import 'edit_staff_sheet.dart';
 import 'login_screen.dart';
 
 class SupervisorMonitorScreen extends StatefulWidget {
@@ -337,6 +338,21 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                         ),
                       ),
                       const SizedBox(height: 14),
+                      if (!tracker.isSupervisorRestricted)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                            icon: const Icon(Icons.tune_rounded, size: 14),
+                            label: Text(tr('manage_hubs'), style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                            onPressed: isSaving
+                                ? null
+                                : () async {
+                                    await showManageHubsSheet(context);
+                                    setModalState(() {});
+                                  },
+                          ),
+                        ),
                       DropdownButtonFormField<String>(
                         value: selectedZone,
                         isExpanded: true,
@@ -362,29 +378,38 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                           border: Border.all(color: AppColors.border),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<String>(
-                            value: tracker.registeredEmployees.any((e) => e.employeeId == selectedWorkerId) ? selectedWorkerId : '',
-                            isExpanded: true,
-                            items: [
-                              const DropdownMenuItem<String>(
-                                value: '',
-                                child: Text('Unassigned (Vacant)', style: TextStyle(color: Colors.grey)),
-                              ),
-                              ...tracker.registeredEmployees.where((e) => e.employeeId != 'ADMIN-01').map((emp) {
-                                return DropdownMenuItem<String>(
-                                  value: emp.employeeId,
-                                  child: Text('${emp.fullName} (${emp.employeeId})'),
-                                );
-                              }),
-                            ],
-                            onChanged: isSaving ? null : (val) {
-                              if (val != null) {
-                                setModalState(() => selectedWorkerId = val);
-                              }
-                            },
-                          ),
-                        ),
+                        child: Builder(builder: (_) {
+                          final fieldOps = tracker.registeredEmployees
+                              .where((e) =>
+                                  e.employeeId != 'ADMIN-01' &&
+                                  e.role == 'employee' &&
+                                  !e.employeeId.toUpperCase().startsWith('SUP-') &&
+                                  !e.employeeId.toUpperCase().startsWith('MGR-'))
+                              .toList();
+                          return DropdownButtonHideUnderline(
+                            child: DropdownButton<String>(
+                              value: fieldOps.any((e) => e.employeeId == selectedWorkerId) ? selectedWorkerId : '',
+                              isExpanded: true,
+                              items: [
+                                const DropdownMenuItem<String>(
+                                  value: '',
+                                  child: Text('Unassigned (Vacant)', style: TextStyle(color: Colors.grey)),
+                                ),
+                                ...fieldOps.map((emp) {
+                                  return DropdownMenuItem<String>(
+                                    value: emp.employeeId,
+                                    child: Text('${emp.fullName} (${emp.employeeId})'),
+                                  );
+                                }),
+                              ],
+                              onChanged: isSaving ? null : (val) {
+                                if (val != null) {
+                                  setModalState(() => selectedWorkerId = val);
+                                }
+                              },
+                            ),
+                          );
+                        }),
                       ),
                       const SizedBox(height: 20),
 
@@ -514,7 +539,13 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
 
   void _showReassignStationStaffModal(StationDutyLog stn) {
     String selectedWorkerId = stn.employeeId;
-    final staff = tracker.registeredEmployees.where((e) => e.employeeId != 'ADMIN-01').toList();
+    final staff = tracker.registeredEmployees
+        .where((e) =>
+            e.employeeId != 'ADMIN-01' &&
+            e.role == 'employee' &&
+            !e.employeeId.toUpperCase().startsWith('SUP-') &&
+            !e.employeeId.toUpperCase().startsWith('MGR-'))
+        .toList();
     bool isSaving = false;
 
     showModalBottomSheet(
@@ -1043,6 +1074,21 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                         ),
                       ),
                       const SizedBox(height: 14),
+                      if (!tracker.isSupervisorRestricted)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                            icon: const Icon(Icons.tune_rounded, size: 14),
+                            label: Text(tr('manage_hubs'), style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                            onPressed: isSaving
+                                ? null
+                                : () async {
+                                    await showManageHubsSheet(context);
+                                    setModalState(() {});
+                                  },
+                          ),
+                        ),
                       DropdownButtonFormField<String>(
                         value: (<String>{...tracker.hubNames, selectedZone}.contains(selectedZone))
                             ? selectedZone
@@ -1827,6 +1873,11 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                     separatorBuilder: (_, __) => const SizedBox(height: 10),
                     itemBuilder: (context, idx) {
                       final emp = staff[idx];
+                      final upId = emp.employeeId.toUpperCase();
+                      final isSup = emp.role == 'supervisor' || upId.startsWith('SUP-');
+                      final isMgr = emp.role == 'manager' || upId.startsWith('MGR-');
+                      final roleLabel = isMgr ? 'Manager' : (isSup ? 'Hub Supervisor' : 'Field Operator');
+                      final roleColor = isMgr ? Colors.deepPurple : (isSup ? Colors.indigo : Colors.teal);
                       return Card(
                         elevation: 1.5,
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -1839,10 +1890,10 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                                 children: [
                                   CircleAvatar(
                                     radius: 18,
-                                    backgroundColor: AppColors.primary.withOpacity(0.12),
+                                    backgroundColor: roleColor.withOpacity(0.12),
                                     child: Text(
                                       emp.fullName.isNotEmpty ? emp.fullName[0].toUpperCase() : 'E',
-                                      style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary),
+                                      style: TextStyle(fontWeight: FontWeight.bold, color: roleColor),
                                     ),
                                   ),
                                   const SizedBox(width: 10),
@@ -1856,22 +1907,47 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                         const SizedBox(height: 3),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: Colors.blue.shade50,
-                                            borderRadius: BorderRadius.circular(4),
-                                            border: Border.all(color: Colors.blue.shade200),
-                                          ),
-                                          child: Text(
-                                            '🪪 ID: ${emp.employeeId}',
-                                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.blue.shade900),
-                                          ),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 4,
+                                          children: [
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: Colors.blue.shade50,
+                                                borderRadius: BorderRadius.circular(4),
+                                                border: Border.all(color: Colors.blue.shade200),
+                                              ),
+                                              child: Text(
+                                                '🪪 ${emp.employeeId}',
+                                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 10.5, color: Colors.blue.shade900),
+                                              ),
+                                            ),
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: roleColor.withOpacity(0.12),
+                                                borderRadius: BorderRadius.circular(4),
+                                              ),
+                                              child: Text(
+                                                roleLabel,
+                                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 10, color: roleColor),
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ],
                                     ),
                                   ),
-                                  if (!tracker.isSupervisorRestricted)
+                                  if (!tracker.isSupervisorRestricted) ...[
+                                    IconButton(
+                                      icon: const Icon(Icons.edit_outlined, color: AppColors.primary, size: 20),
+                                      tooltip: tr('edit_staff'),
+                                      onPressed: () {
+                                        Navigator.pop(ctx);
+                                        showEditStaffSheet(context, emp);
+                                      },
+                                    ),
                                     IconButton(
                                       icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
                                       tooltip: 'Remove Employee',
@@ -1880,16 +1956,25 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                                         _confirmDeleteEmployee(emp);
                                       },
                                     ),
+                                  ],
                                 ],
                               ),
                               const SizedBox(height: 8),
                               Row(
                                 children: [
-                                  const Icon(Icons.location_on_outlined, size: 14, color: Colors.grey),
+                                  Icon(
+                                    isSup || isMgr ? Icons.hub_outlined : Icons.location_on_outlined,
+                                    size: 14,
+                                    color: isSup || isMgr ? Colors.indigo : Colors.grey,
+                                  ),
                                   const SizedBox(width: 4),
                                   Expanded(
                                     child: Text(
-                                      'Station: ${emp.assignedStationName ?? "Unassigned"}',
+                                      isMgr
+                                          ? 'Scope: All Hubs'
+                                          : (isSup
+                                              ? '${tr('assigned_hubs_label')}: ${emp.assignedZone}'
+                                              : 'Station: ${emp.assignedStationName ?? "Unassigned"}'),
                                       style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                                       overflow: TextOverflow.ellipsis,
                                     ),
@@ -2059,8 +2144,12 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
   @override
   Widget build(BuildContext context) {
     final baseStations = tracker.visibleStations;
-    final stations = (!tracker.isSupervisorRestricted && _selectedZone != 'All')
-        ? baseStations.where((s) => s.zone.toLowerCase() == _selectedZone.toLowerCase()).toList()
+    final availableFilterHubs = tracker.isSupervisorRestricted ? tracker.supervisorHubs : tracker.hubNames;
+    final effectiveZone = (_selectedZone == 'All' || availableFilterHubs.any((h) => h.toLowerCase() == _selectedZone.toLowerCase()))
+        ? _selectedZone
+        : 'All';
+    final stations = effectiveZone != 'All'
+        ? baseStations.where((s) => s.zone.toLowerCase() == effectiveZone.toLowerCase()).toList()
         : baseStations;
     final totalPresent = stations.where((s) => s.isPresent).length;
     final totalReceived = stations.fold<int>(0, (sum, s) => sum + s.todayBottlesReceived);
@@ -2627,6 +2716,25 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                                     ),
                                   ],
                                 ),
+                                if (!tracker.isSupervisorRestricted) ...[
+                                  const SizedBox(height: 8),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: Colors.indigo.shade800,
+                                        backgroundColor: Colors.indigo.shade50.withOpacity(0.4),
+                                        side: BorderSide(color: Colors.indigo.shade400, width: 1.2),
+                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                        minimumSize: const Size(0, 36),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                      ),
+                                      icon: const Icon(Icons.hub_rounded, size: 15),
+                                      label: Text('${tr('manage_hubs')} (${tracker.hubNames.length})', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                      onPressed: () => showManageHubsSheet(context),
+                                    ),
+                                  ),
+                                ],
                               ],
                             )
                           : Row(
@@ -2653,6 +2761,22 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                                   ),
                                 ),
                                 const SizedBox(width: 10),
+                                if (!tracker.isSupervisorRestricted) ...[
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: Colors.indigo.shade800,
+                                      backgroundColor: Colors.indigo.shade50.withOpacity(0.4),
+                                      side: BorderSide(color: Colors.indigo.shade400, width: 1.2),
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                      minimumSize: const Size(0, 36),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                    ),
+                                    icon: const Icon(Icons.hub_rounded, size: 15),
+                                    label: Text(tr('manage_hubs'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                    onPressed: () => showManageHubsSheet(context),
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
                                 OutlinedButton.icon(
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: Colors.teal.shade800,
@@ -2732,16 +2856,16 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                         ],
                       ),
                     ),
-                    if (!tracker.isSupervisorRestricted) ...[
+                    if (!tracker.isSupervisorRestricted || availableFilterHubs.length > 1) ...[
                       const SizedBox(height: 8),
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         physics: const BouncingScrollPhysics(),
                         child: Row(
                           children: [
-                            for (final z in ['All', ...tracker.hubNames]) ...[
+                            for (final z in ['All', ...availableFilterHubs]) ...[
                               Builder(builder: (_) {
-                                final isSelected = _selectedZone == z;
+                                final isSelected = effectiveZone == z;
                                 final label = z == 'All' ? tr('all_hubs') : z;
                                 return InkWell(
                                   onTap: () => setState(() => _selectedZone = z),
@@ -2778,34 +2902,35 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                               }),
                               const SizedBox(width: 8),
                             ],
-                            InkWell(
-                              onTap: () => showManageHubsSheet(context),
-                              borderRadius: BorderRadius.circular(10),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                                decoration: BoxDecoration(
-                                  color: Colors.indigo.shade50,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: Colors.indigo.shade300),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.tune_rounded, size: 14, color: Colors.indigo.shade800),
-                                    const SizedBox(width: 5),
-                                    Text(
-                                      tr('manage_hubs'),
-                                      softWrap: false,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.indigo.shade900,
+                            if (!tracker.isSupervisorRestricted)
+                              InkWell(
+                                onTap: () => showManageHubsSheet(context),
+                                borderRadius: BorderRadius.circular(10),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                                  decoration: BoxDecoration(
+                                    color: Colors.indigo.shade50,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: Colors.indigo.shade300),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.tune_rounded, size: 14, color: Colors.indigo.shade800),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        tr('manage_hubs'),
+                                        softWrap: false,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.indigo.shade900,
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
-                            ),
                           ],
                         ),
                       ),

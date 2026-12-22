@@ -5,6 +5,7 @@ import '../../core/utils/app_helpers.dart';
 import '../../data/models/onboarding_model.dart';
 import '../../data/services/api_service.dart';
 import '../../data/services/tracker_service.dart';
+import 'manage_hubs_sheet.dart';
 
 /// Shared full-width bottom sheet for provisioning a new Employee, Supervisor, or Manager.
 Future<void> showAddEmployeeSheet({
@@ -25,9 +26,11 @@ Future<void> showAddEmployeeSheet({
   String? modalError;
   String selectedRole = 'employee';
   final List<String> availableHubs = tracker.hubNames;
-  String selectedZone = (tracker.isSupervisorRestricted && tracker.currentHrmsZone != 'ALL')
-      ? tracker.currentHrmsZone
-      : (tracker.hubNames.isNotEmpty ? tracker.hubNames.first : 'North');
+  final Set<String> selectedHubs = {
+    (tracker.isSupervisorRestricted && tracker.supervisorHubs.isNotEmpty)
+        ? tracker.supervisorHubs.first
+        : (availableHubs.isNotEmpty ? availableHubs.first : 'North'),
+  };
 
   final availableStations = tracker.visibleStations.isNotEmpty ? tracker.visibleStations : tracker.stations;
   String selectedStationId = preselectedStationId ??
@@ -182,21 +185,48 @@ Future<void> showAddEmployeeSheet({
                       ),
                       const SizedBox(height: 14),
                       if (selectedRole == 'supervisor') ...[
-                        DropdownButtonFormField<String>(
-                          value: availableHubs.contains(selectedZone) ? selectedZone : availableHubs.first,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: tr('hub_area_label'),
-                            prefixIcon: const Icon(Icons.hub_outlined),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                          ),
-                          items: availableHubs.map((z) => DropdownMenuItem(value: z, child: Text(z))).toList(),
-                          onChanged: isSaving
-                              ? null
-                              : (val) {
-                                  if (val != null) setModalState(() => selectedZone = val);
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              '${tr('assigned_hubs_label')} * (Select 1 or more)',
+                              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                            ),
+                            if (!tracker.isSupervisorRestricted)
+                              TextButton.icon(
+                                icon: const Icon(Icons.tune_rounded, size: 15),
+                                label: Text(tr('manage_hubs'), style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                                onPressed: () async {
+                                  await showManageHubsSheet(context);
+                                  setModalState(() {});
                                 },
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final hub in tracker.hubNames)
+                              FilterChip(
+                                label: Text(hub, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                                selected: selectedHubs.any((h) => h.toLowerCase() == hub.toLowerCase()),
+                                selectedColor: Colors.indigo.shade100,
+                                checkmarkColor: Colors.indigo.shade900,
+                                onSelected: isSaving
+                                    ? null
+                                    : (checked) {
+                                        setModalState(() {
+                                          if (checked) {
+                                            selectedHubs.add(hub);
+                                          } else {
+                                            selectedHubs.removeWhere((h) => h.toLowerCase() == hub.toLowerCase());
+                                          }
+                                        });
+                                      },
+                              ),
+                          ],
                         ),
                       ] else if (selectedRole == 'manager') ...[
                         Container(
@@ -393,6 +423,11 @@ Future<void> showAddEmployeeSheet({
                                     }
                                   }
 
+                                  if (selectedRole == 'supervisor' && selectedHubs.isEmpty) {
+                                    setModalState(() => modalError = 'Please select at least 1 Hub / Area for this Supervisor.');
+                                    return;
+                                  }
+
                                   setModalState(() {
                                     modalError = null;
                                     isSaving = true;
@@ -405,6 +440,7 @@ Future<void> showAddEmployeeSheet({
                                       ? machineCodeCtrl.text.trim()
                                       : selectedStation.machineCode;
                                   final targetAddress = addressCtrl.text.trim();
+                                  final multiHubString = selectedHubs.join(', ');
 
                                   final apiRes = await ApiService.adminAddEmployee(
                                     fullName: name,
@@ -412,12 +448,14 @@ Future<void> showAddEmployeeSheet({
                                     email: email,
                                     assignedStationId: selectedRole == 'employee' ? selectedStationId : '',
                                     assignedStationName: selectedRole == 'supervisor'
-                                        ? '$selectedZone Zone'
-                                        : (selectedRole == 'manager' ? 'All Zones (Manager)' : targetStationName),
+                                        ? 'Hubs: $multiHubString'
+                                        : (selectedRole == 'manager' ? 'All Hubs (Manager)' : targetStationName),
                                     machineCode: selectedRole == 'employee' ? targetMachineCode : '',
                                     address: targetAddress,
                                     role: selectedRole,
-                                    assignedZone: selectedRole == 'manager' ? 'ALL' : selectedZone,
+                                    assignedZone: selectedRole == 'manager'
+                                        ? 'ALL'
+                                        : (selectedRole == 'supervisor' ? multiHubString : selectedStation.zone),
                                   );
 
                                   if (apiRes != null && apiRes['duplicate'] == true) {
@@ -439,12 +477,16 @@ Future<void> showAddEmployeeSheet({
                                     fullName: name,
                                     mobileNumber: mobile,
                                     email: email,
-                                    assignedStationId: selectedStationId,
-                                    assignedStationName: targetStationName,
-                                    machineCode: targetMachineCode,
+                                    assignedStationId: selectedRole == 'employee' ? selectedStationId : '',
+                                    assignedStationName: selectedRole == 'supervisor'
+                                        ? 'Hubs: $multiHubString'
+                                        : (selectedRole == 'manager' ? 'All Hubs (Manager)' : targetStationName),
+                                    machineCode: selectedRole == 'employee' ? targetMachineCode : '',
                                     address: targetAddress,
                                     role: selectedRole,
-                                    assignedZone: selectedRole == 'manager' ? 'ALL' : selectedZone,
+                                    assignedZone: selectedRole == 'manager'
+                                        ? 'ALL'
+                                        : (selectedRole == 'supervisor' ? multiHubString : selectedStation.zone),
                                     serverEmployeeId: serverEmpId,
                                     serverTempPassword: serverTempPass,
                                   );

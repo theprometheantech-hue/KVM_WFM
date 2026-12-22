@@ -177,13 +177,22 @@ function autoMigrateColumns($pdo)
         }
         try {
             $pdo->exec("ALTER TABLE stations MODIFY COLUMN zone VARCHAR(80) DEFAULT 'North'");
-            $pdo->exec("ALTER TABLE employees MODIFY COLUMN assigned_zone VARCHAR(80) DEFAULT 'North'");
+            $pdo->exec("ALTER TABLE employees MODIFY COLUMN assigned_zone VARCHAR(255) DEFAULT 'North'");
+            $pdo->exec("ALTER TABLE employees MODIFY COLUMN assigned_station_name VARCHAR(255) DEFAULT 'Unassigned'");
         } catch (Exception $e) {}
     } catch (Exception $e) {
         // Table may not exist yet before setup
     }
 }
 autoMigrateColumns($pdo);
+
+function parseHubList($raw)
+{
+    $parts = array_filter(array_map('trim', explode(',', (string) $raw)), function ($v) {
+        return $v !== '' && strtoupper($v) !== 'ALL';
+    });
+    return array_values(array_unique($parts));
+}
 
 function logActivityNotification($pdoConn, $actorId, $actorName, $actorRole, $zone, $stationId, $stationName, $category, $title, $message, $severity = 'INFO', $lat = null, $lng = null)
 {
@@ -768,6 +777,125 @@ if (($uri === '/api/employee/verify' || $uri === '/employee/verify') && $method 
         $stmt->execute([$employeeId]);
         echo json_encode(['success' => true, 'message' => "Employee $employeeId verified"]);
     } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit();
+}
+
+// 5B. Admin / Manager Updates Staff Member (Full Employee & Multi-Hub Supervisor CRUD)
+// POST /api/employee/update
+if (($uri === '/api/employee/update' || $uri === '/employee/update') && $method === 'POST') {
+    if (getCallerHrmsRole() === 'supervisor') {
+        http_response_code(403);
+        echo json_encode(['error' => 'Supervisors are not permitted to edit staff roles or profiles']);
+        exit();
+    }
+    $data = getJsonBody();
+    $empId = trim($data['employeeId'] ?? '');
+    $fullName = trim($data['fullName'] ?? '');
+    $mobileNumber = trim($data['mobileNumber'] ?? '');
+    $email = trim($data['email'] ?? '');
+    $role = strtolower(trim($data['role'] ?? 'employee'));
+    if (!in_array($role, ['employee', 'supervisor', 'manager'])) {
+        $role = 'employee';
+    }
+    $assignedStationId = trim($data['assignedStationId'] ?? '');
+    $assignedStationName = trim($data['assignedStationName'] ?? 'Unassigned');
+    $assignedZone = trim($data['assignedZone'] ?? 'North');
+
+    if (empty($empId) || empty($fullName) || empty($mobileNumber)) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Employee ID, full name, and mobile number are required']);
+        exit();
+    }
+    if ($empId === 'ADMIN-01') {
+        http_response_code(403);
+        echo json_encode(['error' => 'System Administrator cannot be edited here']);
+        exit();
+    }
+
+    try {
+        // Duplicate mobile / email check excluding self
+        $normMobile = preg_replace('/\D+/', '', $mobileNumber);
+        if (strlen($normMobile) > 10 && strpos($normMobile, '91') === 0) {
+            $normMobile = substr($normMobile, 2);
+        }
+        $normEmail = strtolower(trim($email));
+        $dupStmt = $pdo->prepare("SELECT employee_id, full_name, mobile_number, email FROM employees WHERE role != 'admin' AND employee_id != ?");
+        $dupStmt->execute([$empId]);
+        foreach ($dupStmt->fetchAll() as $ex) {
+            $exNorm = preg_replace('/\D+/', '', $ex['mobile_number'] ?? '');
+            if (strlen($exNorm) > 10 && strpos($exNorm, '91') === 0) {
+                $exNorm = substr($exNorm, 2);
+            }
+            if (!empty($normMobile) && $exNorm === $normMobile) {
+                http_response_code(409);
+                echo json_encode(['success' => false, 'error' => "Mobile number already registered to {$ex['full_name']} ({$ex['employee_id']})"]);
+                exit();
+            }
+            $exEmail = strtolower(trim($ex['email'] ?? ''));
+            if (!empty($normEmail) && $exEmail === $normEmail) {
+                http_response_code(409);
+                echo json_encode(['success' => false, 'error' => "Email already registered to {$ex['full_name']} ({$ex['employee_id']})"]);
+                exit();
+            }
+        }
+
+        if ($role === 'supervisor') {
+            $hubsList = parseHubList($assignedZone);
+            if (empty($hubsList)) {
+                $hubsList = ['North'];
+            }
+            $assignedZone = implode(', ', $hubsList);
+            $assignedStationId = '';
+            $assignedStationName = "Hubs: $assignedZone";
+        } elseif ($role === 'manager') {
+            $assignedZone = 'ALL';
+            $assignedStationId = '';
+            $assignedStationName = 'All Hubs (Manager)';
+        } else {
+            if (!empty($assignedStationId)) {
+                $stnFind = $pdo->prepare("SELECT station_name, COALESCE(zone, 'North') AS zone FROM stations WHERE station_id = ? LIMIT 1");
+                $stnFind->execute([$assignedStationId]);
+                if ($sRow = $stnFind->fetch()) {
+                    $assignedStationName = $sRow['station_name'];
+                    $assignedZone = $sRow['zone'] ?: 'North';
+                }
+            } else {
+                $assignedStationName = 'Unassigned';
+            }
+        }
+
+        $pdo->beginTransaction();
+        $upd = $pdo->prepare("UPDATE employees SET full_name = ?, mobile_number = ?, email = ?, role = ?, assigned_station_id = ?, assigned_station_name = ?, assigned_zone = ? WHERE employee_id = ?");
+        $upd->execute([$fullName, $mobileNumber, $email, $role, $assignedStationId ?: null, $assignedStationName, $assignedZone, $empId]);
+
+        // Clear any station previously held by this user
+        $pdo->prepare("UPDATE stations SET employee_name = 'Unassigned', employee_id = '', is_present = FALSE WHERE employee_id = ? AND station_id != ?")->execute([$empId, $role === 'employee' ? $assignedStationId : '']);
+
+        if ($role === 'employee' && !empty($assignedStationId)) {
+            $pdo->prepare("UPDATE employees SET assigned_station_id = NULL, assigned_station_name = 'Unassigned' WHERE assigned_station_id = ? AND employee_id != ?")->execute([$assignedStationId, $empId]);
+            $pdo->prepare("UPDATE stations SET employee_name = ?, employee_id = ? WHERE station_id = ?")->execute([$fullName, $empId, $assignedStationId]);
+        }
+        $pdo->commit();
+
+        echo json_encode([
+            'success' => true,
+            'message' => "Staff profile for $fullName ($empId) updated successfully",
+            'employee' => [
+                'employeeId' => $empId,
+                'fullName' => $fullName,
+                'mobileNumber' => $mobileNumber,
+                'email' => $email,
+                'role' => $role,
+                'assignedZone' => $assignedZone,
+                'assignedStationId' => $assignedStationId,
+                'assignedStationName' => $assignedStationName,
+            ]
+        ]);
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
         http_response_code(500);
         echo json_encode(['error' => $e->getMessage()]);
     }
@@ -1521,8 +1649,14 @@ if ((strpos($uri, '/api/leave/list') === 0 || strpos($uri, '/leave/list') === 0)
             $params[] = $empId;
         }
         if (!empty($zone) && strtoupper($zone) !== 'ALL') {
-            $sql .= " AND zone = ?";
-            $params[] = $zone;
+            $zones = parseHubList($zone);
+            if (!empty($zones)) {
+                $placeholders = implode(',', array_fill(0, count($zones), '?'));
+                $sql .= " AND zone IN ($placeholders)";
+                foreach ($zones as $zItem) {
+                    $params[] = $zItem;
+                }
+            }
         }
         if (!empty($status) && $status !== 'ALL') {
             $sql .= " AND status = ?";
@@ -1653,8 +1787,14 @@ if ((strpos($uri, '/api/feedback/list') === 0 || strpos($uri, '/feedback/list') 
         $sql = "SELECT feedback_id AS feedbackId, station_id AS stationId, station_name AS stationName, machine_code AS machineCode, zone, employee_id AS employeeId, employee_name AS employeeName, feedback_type AS feedbackType, category, severity, customer_name AS customerName, customer_mobile AS customerMobile, notes, status, resolved_by AS resolvedBy, resolution_note AS resolutionNote, DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%s+05:30') AS createdAt FROM customer_feedbacks WHERE 1=1";
         $params = [];
         if (!empty($zone) && strtoupper($zone) !== 'ALL') {
-            $sql .= " AND zone = ?";
-            $params[] = $zone;
+            $zones = parseHubList($zone);
+            if (!empty($zones)) {
+                $placeholders = implode(',', array_fill(0, count($zones), '?'));
+                $sql .= " AND zone IN ($placeholders)";
+                foreach ($zones as $zItem) {
+                    $params[] = $zItem;
+                }
+            }
         }
         $sql .= " ORDER BY id DESC LIMIT 150";
         $stmt = $pdo->prepare($sql);
@@ -1700,8 +1840,14 @@ if ((strpos($uri, '/api/notifications/feed') === 0 || strpos($uri, '/notificatio
         $sql = "SELECT notif_id AS notifId, actor_id AS actorId, actor_name AS actorName, actor_role AS actorRole, zone, station_id AS stationId, station_name AS stationName, category, title, message, severity, latitude, longitude, DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%s+05:30') AS createdAt FROM activity_notifications WHERE 1=1";
         $params = [];
         if (!empty($zone) && strtoupper($zone) !== 'ALL') {
-            $sql .= " AND (zone = ? OR zone = 'ALL')";
-            $params[] = $zone;
+            $zones = parseHubList($zone);
+            if (!empty($zones)) {
+                $placeholders = implode(',', array_fill(0, count($zones), '?'));
+                $sql .= " AND (zone IN ($placeholders) OR zone = 'ALL')";
+                foreach ($zones as $zItem) {
+                    $params[] = $zItem;
+                }
+            }
         }
         $sql .= " ORDER BY id DESC LIMIT 120";
         $stmt = $pdo->prepare($sql);
@@ -1725,14 +1871,24 @@ if (($uri === '/api/hubs/list' || $uri === '/hubs/list') && $method === 'GET') {
     try {
         $stmt = $pdo->query("
             SELECT h.hub_id AS hubId, h.hub_name AS hubName, h.description,
-                   (SELECT COUNT(*) FROM stations s WHERE LOWER(s.zone) = LOWER(h.hub_name)) AS stationCount,
-                   (SELECT COUNT(*) FROM employees e WHERE e.role = 'supervisor' AND LOWER(e.assigned_zone) = LOWER(h.hub_name)) AS supervisorCount
+                   (SELECT COUNT(*) FROM stations s WHERE LOWER(s.zone) = LOWER(h.hub_name)) AS stationCount
             FROM hubs h ORDER BY h.id ASC
         ");
         $rows = $stmt->fetchAll();
+        $supRows = $pdo->query("SELECT assigned_zone FROM employees WHERE role = 'supervisor'")->fetchAll();
         foreach ($rows as &$r) {
             $r['stationCount'] = (int) $r['stationCount'];
-            $r['supervisorCount'] = (int) $r['supervisorCount'];
+            $supCount = 0;
+            $targetLower = strtolower(trim($r['hubName']));
+            foreach ($supRows as $sr) {
+                foreach (parseHubList($sr['assigned_zone'] ?? '') as $tok) {
+                    if (strtolower($tok) === $targetLower) {
+                        $supCount++;
+                        break;
+                    }
+                }
+            }
+            $r['supervisorCount'] = $supCount;
         }
         echo json_encode(['success' => true, 'hubs' => $rows]);
     } catch (PDOException $e) {
@@ -1813,11 +1969,25 @@ if (($uri === '/api/hubs/update' || $uri === '/hubs/update') && $method === 'POS
         $upd->execute([$newName, $description, $hubId, $oldName]);
         if (!empty($oldName)) {
             $pdo->prepare("UPDATE stations SET zone = ? WHERE LOWER(zone) = LOWER(?)")->execute([$newName, $oldName]);
-            $pdo->prepare("UPDATE employees SET assigned_zone = ? WHERE LOWER(assigned_zone) = LOWER(?)")->execute([$newName, $oldName]);
-            $pdo->prepare("UPDATE employees SET assigned_station_name = ? WHERE role = 'supervisor' AND LOWER(assigned_zone) = LOWER(?)")->execute(["$newName Hub", $newName]);
             $pdo->prepare("UPDATE leave_requests SET zone = ? WHERE LOWER(zone) = LOWER(?)")->execute([$newName, $oldName]);
             $pdo->prepare("UPDATE customer_feedbacks SET zone = ? WHERE LOWER(zone) = LOWER(?)")->execute([$newName, $oldName]);
             $pdo->prepare("UPDATE activity_notifications SET zone = ? WHERE LOWER(zone) = LOWER(?)")->execute([$newName, $oldName]);
+            $empRows = $pdo->query("SELECT employee_id, role, assigned_zone FROM employees WHERE role != 'admin'")->fetchAll();
+            $empUpd = $pdo->prepare("UPDATE employees SET assigned_zone = ?, assigned_station_name = CASE WHEN role = 'supervisor' THEN ? ELSE assigned_station_name END WHERE employee_id = ?");
+            foreach ($empRows as $er) {
+                $tokens = parseHubList($er['assigned_zone'] ?? '');
+                $changed = false;
+                foreach ($tokens as &$tk) {
+                    if (strtolower($tk) === strtolower($oldName)) {
+                        $tk = $newName;
+                        $changed = true;
+                    }
+                }
+                if ($changed) {
+                    $joined = implode(', ', array_unique($tokens));
+                    $empUpd->execute([$joined, "Hubs: $joined", $er['employee_id']]);
+                }
+            }
         }
         $pdo->commit();
         echo json_encode(['success' => true, 'oldName' => $oldName, 'newName' => $newName]);
@@ -1851,7 +2021,27 @@ if (($uri === '/api/hubs/delete' || $uri === '/hubs/delete') && $method === 'POS
         $pdo->prepare("DELETE FROM hubs WHERE hub_id = ? OR LOWER(hub_name) = LOWER(?)")->execute([$hubId, $hubName]);
         if (!empty($hubName)) {
             $pdo->prepare("UPDATE stations SET zone = ? WHERE LOWER(zone) = LOWER(?)")->execute([$reassignTo, $hubName]);
-            $pdo->prepare("UPDATE employees SET assigned_zone = ? WHERE LOWER(assigned_zone) = LOWER(?)")->execute([$reassignTo, $hubName]);
+            $empRows = $pdo->query("SELECT employee_id, role, assigned_zone FROM employees WHERE role != 'admin'")->fetchAll();
+            $empUpd = $pdo->prepare("UPDATE employees SET assigned_zone = ?, assigned_station_name = CASE WHEN role = 'supervisor' THEN ? ELSE assigned_station_name END WHERE employee_id = ?");
+            foreach ($empRows as $er) {
+                $tokens = parseHubList($er['assigned_zone'] ?? '');
+                $changed = false;
+                $newTokens = [];
+                foreach ($tokens as $tk) {
+                    if (strtolower($tk) === strtolower($hubName)) {
+                        $changed = true;
+                        if ($reassignTo !== 'Unassigned' && $reassignTo !== '') {
+                            $newTokens[] = $reassignTo;
+                        }
+                    } else {
+                        $newTokens[] = $tk;
+                    }
+                }
+                if ($changed) {
+                    $joined = !empty($newTokens) ? implode(', ', array_unique($newTokens)) : $reassignTo;
+                    $empUpd->execute([$joined, "Hubs: $joined", $er['employee_id']]);
+                }
+            }
         }
         $pdo->commit();
         echo json_encode(['success' => true, 'deletedHub' => $hubName, 'reassignedTo' => $reassignTo]);

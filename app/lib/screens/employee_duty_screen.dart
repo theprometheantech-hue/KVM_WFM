@@ -12,6 +12,7 @@ import '../../data/models/cash_exchange_model.dart';
 import '../../data/models/duty_feed_entry.dart';
 import 'leave_management_sheet.dart';
 import 'login_screen.dart';
+import 'supervisor_monitor_screen.dart';
 import 'truck_gate_pass_dialog.dart';
 
 class EmployeeDutyScreen extends StatefulWidget {
@@ -249,6 +250,21 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> {
   Future<void> _runShiftStartupChecks() async {
     if (_startupChecksDone || !mounted) return;
     _startupChecksDone = true;
+
+    // Hard guard: Supervisors & Managers never run Field Operator Shift Check-In prompts
+    final hrmsRole = tracker.currentHrmsRole;
+    final upId = tracker.activeEmployeeId.toUpperCase();
+    if (hrmsRole == 'supervisor' || hrmsRole == 'manager' || hrmsRole == 'admin' ||
+        upId.startsWith('SUP-') || upId.startsWith('MGR-') || upId == 'ADMIN-01') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const SupervisorMonitorScreen()),
+        );
+      });
+      return;
+    }
 
     try {
       await tracker.syncWithCloud().timeout(const Duration(seconds: 6));

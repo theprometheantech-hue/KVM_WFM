@@ -644,6 +644,22 @@ class AppStrings {
       'en': 'Delete Entry',
       'ta': 'பதிவை நீக்கு',
     },
+    'edit_staff': {
+      'en': 'Edit Staff',
+      'ta': 'பணியாளர் திருத்து',
+    },
+    'change_hubs': {
+      'en': 'Change Hubs',
+      'ta': 'ஹப் மாற்றம்',
+    },
+    'change_station': {
+      'en': 'Change Location',
+      'ta': 'நிலையம் மாற்றம்',
+    },
+    'assigned_hubs_label': {
+      'en': 'Assigned Hubs',
+      'ta': 'ஒதுக்கப்பட்ட ஹப்',
+    },
   };
 
   static String get(String key, {required bool isTamil}) {

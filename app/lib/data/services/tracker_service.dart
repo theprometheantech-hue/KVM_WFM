@@ -70,6 +70,8 @@ class TrackerService extends ChangeNotifier {
     required String userId,
     required String userName,
     String? stationId,
+    String? hrmsRole,
+    String? hrmsZone,
     bool rememberId = false,
     String? loginIdentifier,
     String? password,
@@ -77,12 +79,22 @@ class TrackerService extends ChangeNotifier {
   }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      final effectiveHrmsRole = (hrmsRole != null && hrmsRole.isNotEmpty) ? hrmsRole : (role == 'supervisor' ? 'supervisor' : 'employee');
+      final effectiveHrmsZone = (hrmsZone != null && hrmsZone.isNotEmpty) ? hrmsZone : 'ALL';
+      final effectiveUiRole = (effectiveHrmsRole == 'admin' || effectiveHrmsRole == 'manager' || effectiveHrmsRole == 'supervisor')
+          ? 'supervisor'
+          : role;
+
       await prefs.setBool('auth_is_logged_in', true);
-      await prefs.setString('auth_role', role);
+      await prefs.setString('auth_role', effectiveUiRole);
+      await prefs.setString('auth_hrms_role', effectiveHrmsRole);
+      await prefs.setString('auth_hrms_zone', effectiveHrmsZone);
       await prefs.setString('auth_user_id', userId);
       await prefs.setString('auth_user_name', userName);
-      if (stationId != null && stationId.isNotEmpty) {
+      if (stationId != null && stationId.isNotEmpty && effectiveHrmsRole == 'employee') {
         await prefs.setString('auth_station_id', stationId);
+      } else {
+        await prefs.remove('auth_station_id');
       }
 
       await prefs.setBool('remember_me', rememberId);
@@ -103,10 +115,12 @@ class TrackerService extends ChangeNotifier {
         await prefs.remove('saved_login_role');
       }
 
-      currentRole = role;
+      currentRole = effectiveUiRole;
+      currentHrmsRole = effectiveHrmsRole;
+      currentHrmsZone = effectiveHrmsZone;
       activeEmployeeId = userId;
       activeEmployeeName = userName;
-      if (stationId != null && stationId.isNotEmpty) {
+      if (stationId != null && stationId.isNotEmpty && effectiveHrmsRole == 'employee') {
         activeStationId = stationId;
       }
       notifyListeners();
@@ -120,6 +134,8 @@ class TrackerService extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('auth_is_logged_in', false);
       await prefs.remove('auth_role');
+      await prefs.remove('auth_hrms_role');
+      await prefs.remove('auth_hrms_zone');
       await prefs.remove('auth_user_id');
       await prefs.remove('auth_user_name');
       await prefs.remove('auth_station_id');
@@ -181,20 +197,35 @@ class TrackerService extends ChangeNotifier {
       if (!isLoggedIn) return null;
 
       final role = prefs.getString('auth_role');
+      final savedHrmsRole = prefs.getString('auth_hrms_role');
+      final savedHrmsZone = prefs.getString('auth_hrms_zone');
       final userId = prefs.getString('auth_user_id');
       final userName = prefs.getString('auth_user_name');
       final stationId = prefs.getString('auth_station_id');
 
       if (role != null && userId != null) {
-        currentRole = role;
+        final upperId = userId.toUpperCase();
+        final resolvedHrmsRole = (savedHrmsRole != null && savedHrmsRole.isNotEmpty)
+            ? savedHrmsRole
+            : (upperId == 'ADMIN-01'
+                ? 'admin'
+                : (upperId.startsWith('MGR-')
+                    ? 'manager'
+                    : (upperId.startsWith('SUP-') ? 'supervisor' : role)));
+        final isLeadership = resolvedHrmsRole == 'admin' || resolvedHrmsRole == 'manager' || resolvedHrmsRole == 'supervisor';
+        currentRole = isLeadership ? 'supervisor' : 'employee';
+        currentHrmsRole = resolvedHrmsRole;
+        currentHrmsZone = (savedHrmsZone != null && savedHrmsZone.isNotEmpty) ? savedHrmsZone : 'ALL';
         activeEmployeeId = userId;
-        activeEmployeeName = userName ?? (role == 'supervisor' ? 'System Administrator' : 'Operator');
-        if (stationId != null && stationId.isNotEmpty) {
+        activeEmployeeName = userName ?? (isLeadership ? 'System Administrator' : 'Operator');
+        if (!isLeadership && stationId != null && stationId.isNotEmpty) {
           activeStationId = stationId;
         }
         notifyListeners();
         return {
-          'role': role,
+          'role': currentRole,
+          'hrmsRole': currentHrmsRole,
+          'hrmsZone': currentHrmsZone,
           'userId': userId,
           'userName': userName,
           'stationId': stationId,
@@ -523,9 +554,24 @@ class TrackerService extends ChangeNotifier {
   String currentHrmsRole = 'admin'; // 'admin' | 'manager' | 'supervisor' | 'employee'
   String currentHrmsZone = 'ALL'; // 'North' | 'South' | 'East' | 'West' | 'ALL'
   bool get isSupervisorRestricted => currentHrmsRole == 'supervisor';
+  List<String> get supervisorHubs {
+    return currentHrmsZone
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty && e.toUpperCase() != 'ALL' && e != 'Unassigned')
+        .toList();
+  }
+
+  bool matchesSupervisorHub(String zoneName) {
+    if (!isSupervisorRestricted) return true;
+    final hubs = supervisorHubs;
+    if (hubs.isEmpty || currentHrmsZone.toUpperCase() == 'ALL') return true;
+    return hubs.any((h) => h.toLowerCase() == zoneName.trim().toLowerCase());
+  }
+
   List<StationDutyLog> get visibleStations {
-    if (isSupervisorRestricted && currentHrmsZone != 'ALL' && currentHrmsZone.isNotEmpty) {
-      return stations.where((s) => s.zone.toLowerCase() == currentHrmsZone.toLowerCase()).toList();
+    if (isSupervisorRestricted) {
+      return stations.where((s) => matchesSupervisorHub(s.zone)).toList();
     }
     return stations;
   }
@@ -1568,11 +1614,11 @@ class TrackerService extends ChangeNotifier {
   }
 
   List<LeaveRequestRecord> get visibleLeaveRequests {
-    if (isSupervisorRestricted && currentHrmsZone != 'ALL' && currentHrmsZone.isNotEmpty) {
+    if (isSupervisorRestricted) {
       return leaveRequests
           .where((l) =>
               l.employeeId == activeEmployeeId ||
-              l.zone.toLowerCase() == currentHrmsZone.toLowerCase())
+              matchesSupervisorHub(l.zone))
           .toList();
     }
     return leaveRequests;
@@ -1589,9 +1635,9 @@ class TrackerService extends ChangeNotifier {
   }
 
   List<CustomerFeedbackRecord> get visibleCustomerFeedbacks {
-    if (isSupervisorRestricted && currentHrmsZone != 'ALL' && currentHrmsZone.isNotEmpty) {
+    if (isSupervisorRestricted) {
       return customerFeedbacks
-          .where((f) => f.zone.toLowerCase() == currentHrmsZone.toLowerCase())
+          .where((f) => matchesSupervisorHub(f.zone))
           .toList();
     }
     return customerFeedbacks;
@@ -1604,9 +1650,9 @@ class TrackerService extends ChangeNotifier {
   }
 
   List<ActivityNotificationRecord> get visibleActivityNotifications {
-    if (isSupervisorRestricted && currentHrmsZone != 'ALL' && currentHrmsZone.isNotEmpty) {
+    if (isSupervisorRestricted) {
       return activityNotifications
-          .where((n) => n.zone.toLowerCase() == currentHrmsZone.toLowerCase() || n.zone == 'ALL')
+          .where((n) => matchesSupervisorHub(n.zone) || n.zone == 'ALL')
           .toList();
     }
     return activityNotifications;
@@ -1985,6 +2031,61 @@ class TrackerService extends ChangeNotifier {
     }
     notifyListeners();
     return res['success'] == true;
+  }
+
+  Future<Map<String, dynamic>> updateEmployeeProfile({
+    required String employeeId,
+    required String fullName,
+    required String mobileNumber,
+    required String email,
+    required String role,
+    String assignedStationId = '',
+    String assignedStationName = 'Unassigned',
+    String assignedZone = 'North',
+  }) async {
+    final res = await ApiService.updateEmployeeDetails(
+      employeeId: employeeId,
+      fullName: fullName,
+      mobileNumber: mobileNumber,
+      email: email,
+      role: role,
+      assignedStationId: assignedStationId,
+      assignedStationName: assignedStationName,
+      assignedZone: assignedZone,
+      hrmsRole: currentHrmsRole,
+    );
+    if (res['success'] == true) {
+      final idx = registeredEmployees.indexWhere((e) => e.employeeId == employeeId);
+      final effectiveZone = role == 'manager' ? 'ALL' : assignedZone;
+      final effectiveStnId = role == 'employee' ? (assignedStationId.isNotEmpty ? assignedStationId : null) : null;
+      final effectiveStnName = role == 'supervisor'
+          ? 'Hubs: $assignedZone'
+          : (role == 'manager' ? 'All Hubs (Manager)' : assignedStationName);
+      if (idx != -1) {
+        registeredEmployees[idx] = registeredEmployees[idx].copyWith(
+          fullName: fullName,
+          mobileNumber: mobileNumber,
+          email: email,
+          role: role,
+          assignedZone: effectiveZone,
+          assignedStationId: effectiveStnId,
+          assignedStationName: effectiveStnName,
+        );
+      }
+      // Clear any previous station binding for this staff member, and rebind if Field Operator
+      await _clearEmployeeFromOtherStationsLocal(employeeId, effectiveStnId ?? '');
+      if (role == 'employee' && effectiveStnId != null) {
+        final sIdx = stations.indexWhere((s) => s.stationId == effectiveStnId);
+        if (sIdx != -1) {
+          stations[sIdx] = stations[sIdx].copyWith(
+            employeeId: employeeId,
+            employeeName: fullName,
+          );
+        }
+      }
+      notifyListeners();
+    }
+    return res;
   }
 }
 
