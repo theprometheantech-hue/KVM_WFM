@@ -16,6 +16,9 @@ function getDbConnection() {
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
                 PDO::ATTR_EMULATE_PREPARES => false,
             ]);
+            try {
+                $pdo->exec("SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci");
+            } catch (Exception $ignored) {}
         } catch (PDOException $e) {
             http_response_code(500);
             echo json_encode([

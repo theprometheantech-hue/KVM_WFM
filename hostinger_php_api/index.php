@@ -506,9 +506,12 @@ if (($uri === '/api/fleet/station/update' || $uri === '/fleet/station/update') &
 
         $empNameVal = (!empty($employeeName) && $employeeName !== 'Unassigned') ? $employeeName : 'Unassigned';
         $empIdVal = (!empty($employeeId) && $employeeId !== 'Unassigned') ? $employeeId : '';
+        $codeParam = ($machineCode !== '') ? $machineCode : null;
+        $addrParam = ($address !== '') ? $address : null;
+        $zoneParam = ($zone !== '') ? $zone : null;
 
-        $stmt = $pdo->prepare("UPDATE stations SET station_name = ?, machine_code = COALESCE(NULLIF(?, ''), machine_code), address = COALESCE(NULLIF(?, ''), address), zone = COALESCE(NULLIF(?, ''), zone), employee_name = ?, employee_id = ? WHERE station_id = ?");
-        $stmt->execute([$stationName, $machineCode, $address, $zone, $empNameVal, $empIdVal, $realStationId]);
+        $stmt = $pdo->prepare("UPDATE stations SET station_name = ?, machine_code = COALESCE(?, machine_code), address = COALESCE(?, address), zone = COALESCE(?, zone), employee_name = ?, employee_id = ? WHERE station_id = ?");
+        $stmt->execute([$stationName, $codeParam, $addrParam, $zoneParam, $empNameVal, $empIdVal, $realStationId]);
 
         // Sync employee assignment in employees table and clear previous station/employee assignments (1-to-1)
         if (!empty($empIdVal)) {
@@ -1965,8 +1968,9 @@ if (($uri === '/api/hubs/update' || $uri === '/hubs/update') && $method === 'POS
             echo json_encode(['error' => "Another Hub named '$newName' already exists"]);
             exit();
         }
-        $upd = $pdo->prepare("UPDATE hubs SET hub_name = ?, description = COALESCE(NULLIF(?, ''), description) WHERE hub_id = ? OR LOWER(hub_name) = LOWER(?)");
-        $upd->execute([$newName, $description, $hubId, $oldName]);
+        $descParam = ($description !== '') ? $description : null;
+        $upd = $pdo->prepare("UPDATE hubs SET hub_name = ?, description = COALESCE(?, description) WHERE hub_id = ? OR LOWER(hub_name) = LOWER(?)");
+        $upd->execute([$newName, $descParam, $hubId, $oldName]);
         if (!empty($oldName)) {
             $pdo->prepare("UPDATE stations SET zone = ? WHERE LOWER(zone) = LOWER(?)")->execute([$newName, $oldName]);
             $pdo->prepare("UPDATE leave_requests SET zone = ? WHERE LOWER(zone) = LOWER(?)")->execute([$newName, $oldName]);
@@ -2101,15 +2105,16 @@ if (($uri === '/api/fleet/readings/update' || $uri === '/fleet/readings/update')
         $deltaBottles = $newBottles - (int) $row['bottle_count'];
         $deltaCrates = $newCrates - (int) $row['crate_count'];
 
+        $vendorParam = ($newVendor !== '') ? $newVendor : null;
         if ($type === 'RECEIVED') {
             $pdo->prepare("UPDATE stations SET today_bottles_received = GREATEST(0, today_bottles_received + ?) WHERE station_id = ?")->execute([$deltaBottles, $stnId]);
             $pdo->prepare("UPDATE duty_logs SET bottle_count = ? WHERE log_id = ?")->execute([$newBottles, $logId]);
         } elseif ($type === 'PACKED') {
             $pdo->prepare("UPDATE stations SET today_bottles_packed = GREATEST(0, today_bottles_packed + ?), today_crates_packed = GREATEST(0, today_crates_packed + ?) WHERE station_id = ?")->execute([$deltaBottles, $deltaCrates, $stnId]);
-            $pdo->prepare("UPDATE duty_logs SET bottle_count = ?, crate_count = ?, vendor_name = COALESCE(NULLIF(?, ''), vendor_name) WHERE log_id = ?")->execute([$newBottles, $newCrates, $newVendor, $logId]);
+            $pdo->prepare("UPDATE duty_logs SET bottle_count = ?, crate_count = ?, vendor_name = COALESCE(?, vendor_name) WHERE log_id = ?")->execute([$newBottles, $newCrates, $vendorParam, $logId]);
         } elseif ($type === 'DAMAGED') {
             $pdo->prepare("UPDATE stations SET today_bottles_damaged = GREATEST(0, COALESCE(today_bottles_damaged, 0) + ?) WHERE station_id = ?")->execute([$deltaBottles, $stnId]);
-            $pdo->prepare("UPDATE duty_logs SET bottle_count = ?, vendor_name = COALESCE(NULLIF(?, ''), vendor_name), vehicle_or_driver = ? WHERE log_id = ?")->execute([$newBottles, $newVendor, $newNotes, $logId]);
+            $pdo->prepare("UPDATE duty_logs SET bottle_count = ?, vendor_name = COALESCE(?, vendor_name), vehicle_or_driver = ? WHERE log_id = ?")->execute([$newBottles, $vendorParam, $newNotes, $logId]);
         }
 
         $stnRow = $pdo->prepare("SELECT station_name, zone, today_bottles_received, today_bottles_packed, today_crates_packed, COALESCE(today_bottles_damaged, 0) AS today_bottles_damaged FROM stations WHERE station_id = ? LIMIT 1");
