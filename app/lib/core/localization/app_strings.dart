@@ -501,6 +501,149 @@ class AppStrings {
       'en': 'Reassign',
       'ta': 'மாற்றவும்',
     },
+    // Leave Management (v1.2.0)
+    'apply_leave': {
+      'en': 'Apply Leave',
+      'ta': 'விடுப்பு விண்ணப்பம்',
+    },
+    'leave_management': {
+      'en': 'Leave Requests',
+      'ta': 'விடுப்பு மேலாண்மை',
+    },
+    'my_leaves': {
+      'en': 'My Leaves',
+      'ta': 'என் விடுப்புகள்',
+    },
+    'leave_approvals': {
+      'en': 'Approvals',
+      'ta': 'ஒப்புதல்கள்',
+    },
+    'leave_type': {
+      'en': 'Leave Type',
+      'ta': 'விடுப்பு வகை',
+    },
+    'start_date': {
+      'en': 'Start Date',
+      'ta': 'தொடக்க தேதி',
+    },
+    'end_date': {
+      'en': 'End Date',
+      'ta': 'முடிவு தேதி',
+    },
+    'leave_reason': {
+      'en': 'Reason for Leave',
+      'ta': 'விடுப்பு காரணம்',
+    },
+    'submit_leave': {
+      'en': 'Submit Leave Request',
+      'ta': 'விடுப்பு சமர்ப்பிக்கவும்',
+    },
+    'approve': {
+      'en': 'Approve',
+      'ta': 'ஒப்புதல்',
+    },
+    'reject': {
+      'en': 'Reject',
+      'ta': 'நிராகரி',
+    },
+    'on_leave_badge': {
+      'en': 'ON LEAVE',
+      'ta': 'விடுப்பில்',
+    },
+    // Activity Notifications (v1.2.0)
+    'activity_center': {
+      'en': 'Activity & Alerts Center',
+      'ta': 'செயல்பாடு & எச்சரிக்கைகள்',
+    },
+    'notif_all': {
+      'en': 'All',
+      'ta': 'அனைத்தும்',
+    },
+    'notif_alerts': {
+      'en': 'Alerts',
+      'ta': 'எச்சரிக்கை',
+    },
+    'notif_staff': {
+      'en': 'Field Staff',
+      'ta': 'பணியாளர்',
+    },
+    'notif_supervisors': {
+      'en': 'Supervisors',
+      'ta': 'மேற்பார்வை',
+    },
+    'notif_leave_complaints': {
+      'en': 'Leave & Complaints',
+      'ta': 'விடுப்பு & புகார்',
+    },
+    // GPS Tracking & Customer Feedback (v1.2.0)
+    'gps_tracking_active': {
+      'en': 'GPS Tracked',
+      'ta': 'GPS கண்காணிப்பு',
+    },
+    'last_gps_ping': {
+      'en': 'Last GPS Ping',
+      'ta': 'கடைசி GPS',
+    },
+    'customer_feedback_title': {
+      'en': '6. Customer Feedback & Complaints',
+      'ta': '6. வாடிக்கையாளர் புகார் & கருத்து',
+    },
+    'customer_feedback_sub': {
+      'en': 'Log vending machine complaints or customer feedback',
+      'ta': 'மெஷின் புகார் அல்லது வாடிக்கையாளர் கருத்தை பதிவு செய்க',
+    },
+    'complaint_label': {
+      'en': 'Complaint',
+      'ta': 'புகார்',
+    },
+    'feedback_label': {
+      'en': 'Feedback',
+      'ta': 'கருத்து',
+    },
+    'submit_feedback_btn': {
+      'en': 'Submit Report',
+      'ta': 'புகார் / கருத்து சமர்ப்பி',
+    },
+    'complaints_board': {
+      'en': 'Complaints',
+      'ta': 'புகார்கள்',
+    },
+    'mark_resolved': {
+      'en': 'Mark Resolved',
+      'ta': 'தீர்வு செய்',
+    },
+    'apply_leave_instead': {
+      'en': 'Apply Leave Instead',
+      'ta': 'விடுப்பு விண்ணப்பி',
+    },
+    'later_btn': {
+      'en': 'Later',
+      'ta': 'பிறகு',
+    },
+    'approved_leave_today_banner': {
+      'en': 'Approved Leave Active Today',
+      'ta': 'இன்று அனுமதிக்கப்பட்ட விடுப்பு',
+    },
+    'manage_hubs': {
+      'en': 'Manage Hubs',
+      'ta': 'ஹப் மேலாண்மை',
+    },
+    'all_hubs': {
+      'en': 'All Hubs',
+      'ta': 'அனைத்து ஹப்',
+    },
+    'hub_area_label': {
+      'en': 'Hub / Area *',
+      'ta': 'ஹப் / பகுதி *',
+    },
+    'edit_count': {
+      'en': 'Edit Count',
+      'ta': 'எண்ணிக்கை திருத்து',
+    },
+    'delete_entry': {
+      'en': 'Delete Entry',
+      'ta': 'பதிவை நீக்கு',
+    },
   };
 
   static String get(String key, {required bool isTamil}) {

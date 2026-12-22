@@ -5,6 +5,7 @@ import '../models/duty_log_model.dart';
 import '../models/duty_feed_entry.dart';
 import '../models/onboarding_model.dart';
 import '../models/cash_exchange_model.dart';
+import '../models/leave_and_activity_models.dart';
 import 'api_service.dart';
 
 class TrackerService extends ChangeNotifier {
@@ -486,6 +487,33 @@ class TrackerService extends ChangeNotifier {
         }
       }
       notifyListeners();
+      // Non-blocking secondary cloud syncs for leaves, customer feedbacks & activity notifications
+      final zoneParam = isSupervisorRestricted && currentHrmsZone != 'ALL' ? currentHrmsZone : null;
+      final cloudLeaves = await ApiService.fetchLeaveRequests(zone: zoneParam);
+      if (cloudLeaves != null) {
+        leaveRequests
+          ..clear()
+          ..addAll(cloudLeaves);
+      }
+      final cloudFeedbacks = await ApiService.fetchCustomerFeedbacks(zone: zoneParam);
+      if (cloudFeedbacks != null) {
+        customerFeedbacks
+          ..clear()
+          ..addAll(cloudFeedbacks);
+      }
+      final cloudNotifs = await ApiService.fetchActivityNotifications(zone: zoneParam);
+      if (cloudNotifs != null) {
+        activityNotifications
+          ..clear()
+          ..addAll(cloudNotifs);
+      }
+      final cloudHubs = await ApiService.fetchHubs();
+      if (cloudHubs != null && cloudHubs.isNotEmpty) {
+        hubs
+          ..clear()
+          ..addAll(cloudHubs);
+      }
+      notifyListeners();
     } catch (e) {
       debugPrint('[TrackerService] syncWithCloud error: $e');
     }
@@ -511,6 +539,30 @@ class TrackerService extends ChangeNotifier {
   final List<TruckLoadingRecord> truckDispatches = [];
   final List<ManualCashExchangeRecord> cashExchanges = [];
   final List<MachineFaultRecord> faultLogs = [];
+  final List<LeaveRequestRecord> leaveRequests = [];
+  final List<CustomerFeedbackRecord> customerFeedbacks = [];
+  final List<ActivityNotificationRecord> activityNotifications = [];
+  final List<HubRecord> hubs = [
+    HubRecord(hubId: 'HUB-001', hubName: 'North', description: 'North Hub'),
+    HubRecord(hubId: 'HUB-002', hubName: 'South', description: 'South Hub'),
+    HubRecord(hubId: 'HUB-003', hubName: 'East', description: 'East Hub'),
+    HubRecord(hubId: 'HUB-004', hubName: 'West', description: 'West Hub'),
+  ];
+
+  List<String> get hubNames {
+    final names = <String>[];
+    for (final h in hubs) {
+      if (h.hubName.trim().isNotEmpty && !names.contains(h.hubName.trim())) {
+        names.add(h.hubName.trim());
+      }
+    }
+    for (final s in stations) {
+      if (s.zone.trim().isNotEmpty && s.zone != 'Unassigned' && !names.contains(s.zone.trim())) {
+        names.add(s.zone.trim());
+      }
+    }
+    return names.isNotEmpty ? names : ['North', 'South', 'East', 'West'];
+  }
 
   // Working Locations List
   final List<String> operationalLocations = [
@@ -632,6 +684,24 @@ class TrackerService extends ChangeNotifier {
   String _todayIstKey() {
     final ist = DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30));
     return '${ist.year}-${ist.month.toString().padLeft(2, '0')}-${ist.day.toString().padLeft(2, '0')}';
+  }
+
+  bool isStationCheckedInToday(StationDutyLog stn) {
+    if (!stn.isPresent) return false;
+    if (activeEmployeeId.isNotEmpty &&
+        stn.employeeId.isNotEmpty &&
+        stn.employeeId.toUpperCase() != activeEmployeeId.toUpperCase()) {
+      return false;
+    }
+    if (stn.checkInTime != null && stn.checkInTime!.isNotEmpty) {
+      final parsed = DateTime.tryParse(stn.checkInTime!);
+      if (parsed != null) {
+        final ist = parsed.toUtc().add(const Duration(hours: 5, minutes: 30));
+        final dateKey = '${ist.year}-${ist.month.toString().padLeft(2, '0')}-${ist.day.toString().padLeft(2, '0')}';
+        return dateKey == _todayIstKey();
+      }
+    }
+    return true;
   }
 
   Future<bool> shouldShowTodayCheckInPrompt(String empId) async {
@@ -1097,6 +1167,7 @@ class TrackerService extends ChangeNotifier {
     final idx = stations.indexWhere((s) => s.stationId == activeStationId);
     if (idx != -1) {
       final current = stations[idx];
+      final logId = 'DMG-${DateTime.now().millisecondsSinceEpoch}';
       stations[idx] = current.copyWith(
         todayBottlesDamaged: current.todayBottlesDamaged + count,
         lastUpdatedTime: 'Damaged Logged',
@@ -1104,7 +1175,7 @@ class TrackerService extends ChangeNotifier {
       recentDutyLogs.insert(
         0,
         DailyDutyLogEntry(
-          id: 'DMG-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
+          id: logId,
           stationId: current.stationId,
           machineCode: current.machineCode,
           employeeName: current.employeeName,
@@ -1125,6 +1196,7 @@ class TrackerService extends ChangeNotifier {
         bottleCount: count,
         reason: reason,
         notes: notes,
+        logId: logId,
       );
     }
   }
@@ -1158,6 +1230,7 @@ class TrackerService extends ChangeNotifier {
     final idx = stations.indexWhere((s) => s.stationId == activeStationId);
     if (idx != -1) {
       final current = stations[idx];
+      final logId = 'LOG-${DateTime.now().millisecondsSinceEpoch}';
       final newTotal = current.todayBottlesReceived + count;
       stations[idx] = current.copyWith(
         todayBottlesReceived: newTotal,
@@ -1167,7 +1240,7 @@ class TrackerService extends ChangeNotifier {
       recentDutyLogs.insert(
         0,
         DailyDutyLogEntry(
-          id: 'LOG-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
+          id: logId,
           stationId: current.stationId,
           machineCode: current.machineCode,
           employeeName: current.employeeName,
@@ -1195,6 +1268,7 @@ class TrackerService extends ChangeNotifier {
           stationId: current.stationId,
           employeeId: empId,
           bottleCount: count,
+          logId: logId,
         );
         if (!ok) {
           await _enqueueOfflineAction({
@@ -1214,6 +1288,7 @@ class TrackerService extends ChangeNotifier {
     final idx = stations.indexWhere((s) => s.stationId == activeStationId);
     if (idx != -1) {
       final current = stations[idx];
+      final logId = 'PACK-${DateTime.now().millisecondsSinceEpoch}';
       final newBottlesTotal = current.todayBottlesPacked + bottleCount;
       final newCratesTotal = current.todayCratesPacked + crateCount;
 
@@ -1226,7 +1301,7 @@ class TrackerService extends ChangeNotifier {
       recentDutyLogs.insert(
         0,
         DailyDutyLogEntry(
-          id: 'LOG-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
+          id: logId,
           stationId: current.stationId,
           machineCode: current.machineCode,
           employeeName: current.employeeName,
@@ -1261,6 +1336,7 @@ class TrackerService extends ChangeNotifier {
           crateCount: crateCount,
           vendorName: vendor ?? 'EcoRecycle Logistics',
           driverOrVehicle: driver ?? 'Scheduled Vendor Truck',
+          logId: logId,
         );
         if (!ok) {
           await _enqueueOfflineAction({
@@ -1472,6 +1548,443 @@ class TrackerService extends ChangeNotifier {
       debugPrint('[TrackerService] resetDailyStationCounters error: $e');
     }
     return ok;
+  }
+
+  // --- v1.2.0 Leave Management, Activity Feed, Operator GPS & Customer Complaints ---
+
+  String _todayIsoDate() {
+    final now = DateTime.now();
+    return '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+  }
+
+  bool hasApprovedLeaveToday(String employeeId) {
+    if (employeeId.trim().isEmpty) return false;
+    final today = _todayIsoDate();
+    return leaveRequests.any((l) =>
+        l.employeeId == employeeId &&
+        l.status == 'APPROVED' &&
+        l.startDate.compareTo(today) <= 0 &&
+        l.endDate.compareTo(today) >= 0);
+  }
+
+  List<LeaveRequestRecord> get visibleLeaveRequests {
+    if (isSupervisorRestricted && currentHrmsZone != 'ALL' && currentHrmsZone.isNotEmpty) {
+      return leaveRequests
+          .where((l) =>
+              l.employeeId == activeEmployeeId ||
+              l.zone.toLowerCase() == currentHrmsZone.toLowerCase())
+          .toList();
+    }
+    return leaveRequests;
+  }
+
+  int get pendingApprovalsCount {
+    return visibleLeaveRequests.where((l) {
+      if (l.status != 'PENDING') return false;
+      if (isSupervisorRestricted) {
+        return l.role.toLowerCase() == 'employee';
+      }
+      return true;
+    }).length;
+  }
+
+  List<CustomerFeedbackRecord> get visibleCustomerFeedbacks {
+    if (isSupervisorRestricted && currentHrmsZone != 'ALL' && currentHrmsZone.isNotEmpty) {
+      return customerFeedbacks
+          .where((f) => f.zone.toLowerCase() == currentHrmsZone.toLowerCase())
+          .toList();
+    }
+    return customerFeedbacks;
+  }
+
+  int get openComplaintsCount {
+    return visibleCustomerFeedbacks
+        .where((f) => f.status == 'OPEN' && f.feedbackType == 'COMPLAINT')
+        .length;
+  }
+
+  List<ActivityNotificationRecord> get visibleActivityNotifications {
+    if (isSupervisorRestricted && currentHrmsZone != 'ALL' && currentHrmsZone.isNotEmpty) {
+      return activityNotifications
+          .where((n) => n.zone.toLowerCase() == currentHrmsZone.toLowerCase() || n.zone == 'ALL')
+          .toList();
+    }
+    return activityNotifications;
+  }
+
+  Future<void> refreshLeaves({String? employeeId}) async {
+    final zoneParam = isSupervisorRestricted && currentHrmsZone != 'ALL' ? currentHrmsZone : null;
+    final list = await ApiService.fetchLeaveRequests(employeeId: employeeId, zone: employeeId != null ? null : zoneParam);
+    if (list != null) {
+      leaveRequests
+        ..clear()
+        ..addAll(list);
+      notifyListeners();
+    }
+  }
+
+  Future<Map<String, dynamic>> applyLeave({
+    required String leaveType,
+    required String startDate,
+    required String endDate,
+    required int totalDays,
+    required String reason,
+  }) async {
+    final stn = stations.where((s) => s.stationId == activeStationId).firstOrNull;
+    final res = await ApiService.applyLeave(
+      employeeId: activeEmployeeId,
+      employeeName: activeEmployeeName,
+      role: currentHrmsRole == 'supervisor' ? 'Supervisor' : 'Employee',
+      zone: currentHrmsRole == 'supervisor'
+          ? (currentHrmsZone != 'ALL' ? currentHrmsZone : 'Unassigned')
+          : (stn?.zone ?? 'Unassigned'),
+      stationId: currentHrmsRole == 'supervisor' ? '' : (stn?.stationId ?? activeStationId),
+      stationName: currentHrmsRole == 'supervisor' ? 'Zonal Supervision' : (stn?.stationName ?? ''),
+      leaveType: leaveType,
+      startDate: startDate,
+      endDate: endDate,
+      totalDays: totalDays,
+      reason: reason,
+    );
+    if (res['success'] == true) {
+      await refreshLeaves(employeeId: currentHrmsRole == 'employee' ? activeEmployeeId : null);
+      await refreshActivityNotifications();
+    }
+    return res;
+  }
+
+  Future<Map<String, dynamic>> reviewLeave({
+    required String leaveId,
+    required String status,
+    String reviewNote = '',
+  }) async {
+    final res = await ApiService.reviewLeaveRequest(
+      leaveId: leaveId,
+      status: status,
+      reviewerId: activeEmployeeId,
+      reviewerName: activeEmployeeName,
+      reviewerRole: currentHrmsRole,
+      reviewNote: reviewNote,
+    );
+    if (res['success'] == true) {
+      await refreshLeaves();
+      await refreshActivityNotifications();
+    }
+    return res;
+  }
+
+  Future<void> refreshFeedbacks() async {
+    final zoneParam = isSupervisorRestricted && currentHrmsZone != 'ALL' ? currentHrmsZone : null;
+    final list = await ApiService.fetchCustomerFeedbacks(zone: zoneParam);
+    if (list != null) {
+      customerFeedbacks
+        ..clear()
+        ..addAll(list);
+      notifyListeners();
+    }
+  }
+
+  Future<Map<String, dynamic>> submitCustomerFeedback({
+    required String stationId,
+    required String feedbackType,
+    required String category,
+    required String severity,
+    String customerName = '',
+    String customerMobile = '',
+    required String notes,
+  }) async {
+    final stn = stations.where((s) => s.stationId == stationId).firstOrNull;
+    final res = await ApiService.submitCustomerFeedback(
+      stationId: stationId,
+      stationName: stn?.stationName ?? stationId,
+      machineCode: stn?.machineCode ?? '',
+      zone: stn?.zone ?? 'North',
+      employeeId: activeEmployeeId,
+      employeeName: activeEmployeeName,
+      feedbackType: feedbackType,
+      category: category,
+      severity: severity,
+      customerName: customerName,
+      customerMobile: customerMobile,
+      notes: notes,
+    );
+    if (res['success'] == true) {
+      await refreshFeedbacks();
+      await refreshActivityNotifications();
+    }
+    return res;
+  }
+
+  Future<bool> resolveCustomerFeedback({
+    required String feedbackId,
+    String resolutionNote = '',
+  }) async {
+    final ok = await ApiService.resolveCustomerFeedback(
+      feedbackId: feedbackId,
+      resolvedBy: activeEmployeeName.isNotEmpty ? activeEmployeeName : activeEmployeeId,
+      resolutionNote: resolutionNote,
+      zone: isSupervisorRestricted ? currentHrmsZone : 'ALL',
+    );
+    if (ok) {
+      await refreshFeedbacks();
+      await refreshActivityNotifications();
+    }
+    return ok;
+  }
+
+  Future<void> refreshActivityNotifications() async {
+    final zoneParam = isSupervisorRestricted && currentHrmsZone != 'ALL' ? currentHrmsZone : null;
+    final list = await ApiService.fetchActivityNotifications(zone: zoneParam);
+    if (list != null) {
+      activityNotifications
+        ..clear()
+        ..addAll(list);
+      notifyListeners();
+    }
+  }
+
+  Future<void> sendOperatorGpsPing({
+    required double latitude,
+    required double longitude,
+    String eventType = 'PING',
+  }) async {
+    if (activeEmployeeId.isEmpty || currentHrmsRole != 'employee') return;
+    final now = DateTime.now();
+    final timeStr = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    final idx = stations.indexWhere((s) => s.stationId == activeStationId);
+    if (idx != -1) {
+      stations[idx] = stations[idx].copyWith(
+        checkinLatitude: latitude,
+        checkinLongitude: longitude,
+        lastGpsAt: timeStr,
+      );
+      notifyListeners();
+    }
+    await ApiService.postOperatorLocationPing(
+      employeeId: activeEmployeeId,
+      employeeName: activeEmployeeName,
+      stationId: activeStationId,
+      latitude: latitude,
+      longitude: longitude,
+      eventType: eventType,
+    );
+  }
+
+  // --- Dynamic Hubs Management & Readings Edit/Delete (v1.2.0+) ---
+
+  Future<void> refreshHubs() async {
+    final cloud = await ApiService.fetchHubs();
+    if (cloud != null) {
+      hubs
+        ..clear()
+        ..addAll(cloud);
+      notifyListeners();
+    }
+  }
+
+  Future<Map<String, dynamic>> createHub(String hubName, {String description = ''}) async {
+    final res = await ApiService.createHub(
+      hubName: hubName,
+      description: description,
+      hrmsRole: currentHrmsRole,
+    );
+    if (res['success'] == true) {
+      await refreshHubs();
+    }
+    return res;
+  }
+
+  Future<Map<String, dynamic>> renameHub({
+    required String hubId,
+    required String oldName,
+    required String newName,
+    String description = '',
+  }) async {
+    final res = await ApiService.updateHub(
+      hubId: hubId,
+      oldName: oldName,
+      newName: newName,
+      description: description,
+      hrmsRole: currentHrmsRole,
+    );
+    if (res['success'] == true) {
+      for (int i = 0; i < stations.length; i++) {
+        if (stations[i].zone.toLowerCase() == oldName.toLowerCase()) {
+          stations[i] = stations[i].copyWith(zone: newName);
+        }
+      }
+      for (int i = 0; i < registeredEmployees.length; i++) {
+        if (registeredEmployees[i].assignedZone.toLowerCase() == oldName.toLowerCase()) {
+          registeredEmployees[i] = registeredEmployees[i].copyWith(
+            assignedZone: newName,
+            assignedStationName: registeredEmployees[i].role == 'supervisor'
+                ? '$newName Hub'
+                : registeredEmployees[i].assignedStationName,
+          );
+        }
+      }
+      if (currentHrmsZone.toLowerCase() == oldName.toLowerCase()) {
+        currentHrmsZone = newName;
+      }
+      await refreshHubs();
+      notifyListeners();
+    }
+    return res;
+  }
+
+  Future<Map<String, dynamic>> deleteHub({
+    required String hubId,
+    required String hubName,
+    String reassignToHub = 'Unassigned',
+  }) async {
+    final res = await ApiService.deleteHub(
+      hubId: hubId,
+      hubName: hubName,
+      reassignToHub: reassignToHub,
+      hrmsRole: currentHrmsRole,
+    );
+    if (res['success'] == true) {
+      for (int i = 0; i < stations.length; i++) {
+        if (stations[i].zone.toLowerCase() == hubName.toLowerCase()) {
+          stations[i] = stations[i].copyWith(zone: reassignToHub);
+        }
+      }
+      await refreshHubs();
+      notifyListeners();
+    }
+    return res;
+  }
+
+  Future<void> syncTodayStationDutyLogs() async {
+    if (activeStationId.isEmpty) return;
+    final rows = await ApiService.fetchTodayReadings(activeStationId);
+    if (rows == null) return;
+    for (final r in rows) {
+      final id = (r['id'] ?? '').toString();
+      if (id.isEmpty || recentDutyLogs.any((d) => d.id == id)) continue;
+      recentDutyLogs.add(
+        DailyDutyLogEntry(
+          id: id,
+          stationId: (r['stationId'] ?? activeStationId).toString(),
+          machineCode: (r['machineCode'] ?? '').toString(),
+          employeeName: (r['employeeName'] ?? '').toString(),
+          employeeId: (r['employeeId'] ?? '').toString(),
+          entryType: (r['entryType'] ?? 'RECEIVED').toString(),
+          bottleCount: int.tryParse((r['bottleCount'] ?? 0).toString()) ?? 0,
+          crateCount: int.tryParse((r['crateCount'] ?? 0).toString()) ?? 0,
+          vendorName: (r['vendorName'] ?? '').toString(),
+          vehicleOrDriver: (r['vehicleOrDriver'] ?? '').toString(),
+          timestamp: (r['timestamp'] ?? '').toString(),
+        ),
+      );
+    }
+    notifyListeners();
+  }
+
+  Future<bool> updateDutyLogEntry({
+    required DailyDutyLogEntry entry,
+    required int newBottleCount,
+    int newCrateCount = 0,
+    String? newVendor,
+    String? newNotes,
+  }) async {
+    final res = await ApiService.updateReadingEntry(
+      logId: entry.id,
+      bottleCount: newBottleCount,
+      crateCount: newCrateCount,
+      vendorName: newVendor ?? entry.vendorName ?? '',
+      notes: newNotes ?? entry.vehicleOrDriver ?? '',
+    );
+
+    final logIdx = recentDutyLogs.indexWhere((d) => d.id == entry.id);
+    if (logIdx != -1) {
+      recentDutyLogs[logIdx] = DailyDutyLogEntry(
+        id: entry.id,
+        stationId: entry.stationId,
+        machineCode: entry.machineCode,
+        employeeName: entry.employeeName,
+        employeeId: entry.employeeId,
+        entryType: entry.entryType,
+        bottleCount: newBottleCount,
+        crateCount: newCrateCount,
+        vendorName: newVendor ?? entry.vendorName,
+        vehicleOrDriver: newNotes ?? entry.vehicleOrDriver,
+        timestamp: entry.timestamp,
+      );
+    }
+
+    final sIdx = stations.indexWhere((s) => s.stationId == entry.stationId);
+    if (sIdx != -1) {
+      final stn = stations[sIdx];
+      final dBtl = newBottleCount - entry.bottleCount;
+      final dCrt = newCrateCount - (entry.crateCount ?? 0);
+      int recv = stn.todayBottlesReceived;
+      int pack = stn.todayBottlesPacked;
+      int crt = stn.todayCratesPacked;
+      int dmg = stn.todayBottlesDamaged;
+
+      if (entry.entryType == 'RECEIVED') {
+        recv = (recv + dBtl).clamp(0, 999999);
+      } else if (entry.entryType == 'PACKED') {
+        pack = (pack + dBtl).clamp(0, 999999);
+        crt = (crt + dCrt).clamp(0, 999999);
+      } else if (entry.entryType == 'DAMAGED') {
+        dmg = (dmg + dBtl).clamp(0, 999999);
+      }
+      stations[sIdx] = stn.copyWith(
+        todayBottlesReceived: recv,
+        todayBottlesPacked: pack,
+        todayCratesPacked: crt,
+        todayBottlesDamaged: dmg,
+        lastUpdatedTime: 'Count Updated',
+      );
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt('stn_recv_${stn.stationId}', recv);
+        await prefs.setInt('stn_pack_${stn.stationId}', pack);
+        await prefs.setInt('stn_crates_${stn.stationId}', crt);
+      } catch (_) {}
+    }
+    notifyListeners();
+    return res['success'] == true;
+  }
+
+  Future<bool> deleteDutyLogEntry(DailyDutyLogEntry entry) async {
+    final res = await ApiService.deleteReadingEntry(logId: entry.id);
+    recentDutyLogs.removeWhere((d) => d.id == entry.id);
+
+    final sIdx = stations.indexWhere((s) => s.stationId == entry.stationId);
+    if (sIdx != -1) {
+      final stn = stations[sIdx];
+      int recv = stn.todayBottlesReceived;
+      int pack = stn.todayBottlesPacked;
+      int crt = stn.todayCratesPacked;
+      int dmg = stn.todayBottlesDamaged;
+
+      if (entry.entryType == 'RECEIVED') {
+        recv = (recv - entry.bottleCount).clamp(0, 999999);
+      } else if (entry.entryType == 'PACKED') {
+        pack = (pack - entry.bottleCount).clamp(0, 999999);
+        crt = (crt - (entry.crateCount ?? 0)).clamp(0, 999999);
+      } else if (entry.entryType == 'DAMAGED') {
+        dmg = (dmg - entry.bottleCount).clamp(0, 999999);
+      }
+      stations[sIdx] = stn.copyWith(
+        todayBottlesReceived: recv,
+        todayBottlesPacked: pack,
+        todayCratesPacked: crt,
+        todayBottlesDamaged: dmg,
+        lastUpdatedTime: 'Entry Removed',
+      );
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt('stn_recv_${stn.stationId}', recv);
+        await prefs.setInt('stn_pack_${stn.stationId}', pack);
+        await prefs.setInt('stn_crates_${stn.stationId}', crt);
+      } catch (_) {}
+    }
+    notifyListeners();
+    return res['success'] == true;
   }
 }
 

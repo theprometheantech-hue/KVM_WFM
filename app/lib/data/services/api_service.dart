@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../models/duty_log_model.dart';
 import '../models/duty_feed_entry.dart';
+import '../models/leave_and_activity_models.dart';
 
 class ApiService {
   // Hostinger Subdomain Production URL
@@ -253,12 +254,14 @@ class ApiService {
     required String stationId,
     required String employeeId,
     required int bottleCount,
+    String? logId,
   }) async {
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/fleet/readings'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
+          if (logId != null && logId.isNotEmpty) 'logId': logId,
           'machineId': stationId,
           'employeeId': employeeId,
           'entryType': 'RECEIVED',
@@ -281,12 +284,14 @@ class ApiService {
     required int crateCount,
     required String vendorName,
     required String driverOrVehicle,
+    String? logId,
   }) async {
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/fleet/readings'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
+          if (logId != null && logId.isNotEmpty) 'logId': logId,
           'machineId': stationId,
           'employeeId': employeeId,
           'entryType': 'PACKED',
@@ -337,6 +342,7 @@ class ApiService {
             todayCratesDispatched: json['todayCratesDispatched'] ?? 0,
             missedCheckout: json['missedCheckout'] == true || json['missedCheckout'] == 1,
             lastCheckinAt: json['lastCheckinAt']?.toString(),
+            lastGpsAt: json['lastGpsAt']?.toString(),
             lastUpdatedTime: (json['lastReadingTime'] ?? 'Live from Hostinger').toString(),
           );
         }).toList();
@@ -528,12 +534,14 @@ class ApiService {
     required int bottleCount,
     required String reason,
     String notes = '',
+    String? logId,
   }) async {
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/fleet/readings'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
+          if (logId != null && logId.isNotEmpty) 'logId': logId,
           'machineId': stationId,
           'employeeId': employeeId,
           'entryType': 'DAMAGED',
@@ -609,6 +617,395 @@ class ApiService {
       return response.statusCode == 200;
     } catch (_) {
       return false;
+    }
+  }
+
+  // --- v1.2.0 GPS Tracking, Leaves, Customer Feedback & Notifications ---
+
+  static Future<bool> postOperatorLocationPing({
+    required String employeeId,
+    required String employeeName,
+    required String stationId,
+    required double latitude,
+    required double longitude,
+    String eventType = 'PING',
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/attendance/location-ping'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'employeeId': employeeId,
+          'employeeName': employeeName,
+          'stationId': stationId,
+          'latitude': latitude,
+          'longitude': longitude,
+          'eventType': eventType,
+        }),
+      ).timeout(const Duration(seconds: 10));
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>?> fetchOperatorLocationLogs({String? employeeId}) async {
+    try {
+      final query = employeeId != null && employeeId.isNotEmpty
+          ? '?employeeId=${Uri.encodeComponent(employeeId)}'
+          : '';
+      final response = await http.get(
+        Uri.parse('$baseUrl/attendance/location-logs$query'),
+      ).timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return (data['logs'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<Map<String, dynamic>> applyLeave({
+    required String employeeId,
+    required String employeeName,
+    required String role,
+    required String zone,
+    required String stationId,
+    required String stationName,
+    required String leaveType,
+    required String startDate,
+    required String endDate,
+    required int totalDays,
+    required String reason,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/leave/apply'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'employeeId': employeeId,
+          'employeeName': employeeName,
+          'role': role,
+          'zone': zone,
+          'stationId': stationId,
+          'stationName': stationName,
+          'leaveType': leaveType,
+          'startDate': startDate,
+          'endDate': endDate,
+          'totalDays': totalDays,
+          'reason': reason,
+        }),
+      ).timeout(const Duration(seconds: 10));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return {'success': true, 'leaveId': data['leaveId']};
+      }
+      return {'success': false, 'error': data['error'] ?? 'Failed to apply leave'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<List<LeaveRequestRecord>?> fetchLeaveRequests({String? employeeId, String? zone}) async {
+    try {
+      final params = <String>[];
+      if (employeeId != null && employeeId.isNotEmpty) params.add('employeeId=${Uri.encodeComponent(employeeId)}');
+      if (zone != null && zone.isNotEmpty && zone != 'ALL') params.add('zone=${Uri.encodeComponent(zone)}');
+      final query = params.isEmpty ? '' : '?${params.join('&')}';
+      final response = await http.get(
+        Uri.parse('$baseUrl/leave/list$query'),
+      ).timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        final list = data['leaves'] as List<dynamic>? ?? [];
+        return list.map((e) => LeaveRequestRecord.fromJson(Map<String, dynamic>.from(e))).toList();
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<Map<String, dynamic>> reviewLeaveRequest({
+    required String leaveId,
+    required String status,
+    required String reviewerId,
+    required String reviewerName,
+    required String reviewerRole,
+    String reviewNote = '',
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/leave/review'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'leaveId': leaveId,
+          'status': status,
+          'reviewerId': reviewerId,
+          'reviewerName': reviewerName,
+          'reviewerRole': reviewerRole,
+          'reviewNote': reviewNote,
+        }),
+      ).timeout(const Duration(seconds: 10));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        return {'success': true};
+      }
+      return {'success': false, 'error': data['error'] ?? 'Review blocked'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> submitCustomerFeedback({
+    required String stationId,
+    required String stationName,
+    required String machineCode,
+    required String zone,
+    required String employeeId,
+    required String employeeName,
+    required String feedbackType,
+    required String category,
+    required String severity,
+    String customerName = '',
+    String customerMobile = '',
+    required String notes,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/feedback/submit'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'stationId': stationId,
+          'stationName': stationName,
+          'machineCode': machineCode,
+          'zone': zone,
+          'employeeId': employeeId,
+          'employeeName': employeeName,
+          'feedbackType': feedbackType,
+          'category': category,
+          'severity': severity,
+          'customerName': customerName,
+          'customerMobile': customerMobile,
+          'notes': notes,
+        }),
+      ).timeout(const Duration(seconds: 10));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return {'success': true, 'feedbackId': data['feedbackId']};
+      }
+      return {'success': false, 'error': data['error'] ?? 'Failed to submit feedback'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<List<CustomerFeedbackRecord>?> fetchCustomerFeedbacks({String? zone}) async {
+    try {
+      final query = zone != null && zone.isNotEmpty && zone != 'ALL'
+          ? '?zone=${Uri.encodeComponent(zone)}'
+          : '';
+      final response = await http.get(
+        Uri.parse('$baseUrl/feedback/list$query'),
+      ).timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        final list = data['feedbacks'] as List<dynamic>? ?? [];
+        return list.map((e) => CustomerFeedbackRecord.fromJson(Map<String, dynamic>.from(e))).toList();
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<bool> resolveCustomerFeedback({
+    required String feedbackId,
+    required String resolvedBy,
+    String resolutionNote = '',
+    String zone = 'ALL',
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/feedback/resolve'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'feedbackId': feedbackId,
+          'resolvedBy': resolvedBy,
+          'resolutionNote': resolutionNote,
+          'zone': zone,
+        }),
+      ).timeout(const Duration(seconds: 10));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<List<ActivityNotificationRecord>?> fetchActivityNotifications({String? zone}) async {
+    try {
+      final query = zone != null && zone.isNotEmpty && zone != 'ALL'
+          ? '?zone=${Uri.encodeComponent(zone)}'
+          : '';
+      final response = await http.get(
+        Uri.parse('$baseUrl/notifications/feed$query'),
+      ).timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        final list = data['notifications'] as List<dynamic>? ?? [];
+        return list.map((e) => ActivityNotificationRecord.fromJson(Map<String, dynamic>.from(e))).toList();
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // --- Dynamic Hubs CRUD & Readings Edit/Delete (v1.2.0+) ---
+
+  static Future<List<HubRecord>?> fetchHubs() async {
+    try {
+      final response = await http.get(Uri.parse('$baseUrl/hubs/list')).timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        final list = data['hubs'] as List<dynamic>? ?? [];
+        return list.map((e) => HubRecord.fromJson(Map<String, dynamic>.from(e))).toList();
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<Map<String, dynamic>> createHub({
+    required String hubName,
+    String description = '',
+    String hrmsRole = 'admin',
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/hubs/create'),
+        headers: {'Content-Type': 'application/json', 'X-Hrms-Role': hrmsRole},
+        body: jsonEncode({'hubName': hubName, 'description': description}),
+      ).timeout(const Duration(seconds: 10));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return {'success': true, 'hub': data['hub']};
+      }
+      return {'success': false, 'error': data['error'] ?? 'Failed to create hub'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> updateHub({
+    required String hubId,
+    required String oldName,
+    required String newName,
+    String description = '',
+    String hrmsRole = 'admin',
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/hubs/update'),
+        headers: {'Content-Type': 'application/json', 'X-Hrms-Role': hrmsRole},
+        body: jsonEncode({
+          'hubId': hubId,
+          'oldName': oldName,
+          'newName': newName,
+          'description': description,
+        }),
+      ).timeout(const Duration(seconds: 10));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) return {'success': true};
+      return {'success': false, 'error': data['error'] ?? 'Failed to update hub'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> deleteHub({
+    required String hubId,
+    required String hubName,
+    String reassignToHub = 'Unassigned',
+    String hrmsRole = 'admin',
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/hubs/delete'),
+        headers: {'Content-Type': 'application/json', 'X-Hrms-Role': hrmsRole},
+        body: jsonEncode({
+          'hubId': hubId,
+          'hubName': hubName,
+          'reassignToHub': reassignToHub,
+        }),
+      ).timeout(const Duration(seconds: 10));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) return {'success': true};
+      return {'success': false, 'error': data['error'] ?? 'Failed to delete hub'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>?> fetchTodayReadings(String stationId) async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/fleet/readings/today?stationId=${Uri.encodeComponent(stationId)}'),
+      ).timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return (data['logs'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<Map<String, dynamic>> updateReadingEntry({
+    required String logId,
+    required int bottleCount,
+    int crateCount = 0,
+    String vendorName = '',
+    String notes = '',
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/fleet/readings/update'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'logId': logId,
+          'bottleCount': bottleCount,
+          'crateCount': crateCount,
+          'vendorName': vendorName,
+          'notes': notes,
+        }),
+      ).timeout(const Duration(seconds: 10));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) return {'success': true, 'stationTotals': data['stationTotals']};
+      return {'success': false, 'error': data['error'] ?? 'Failed to update reading'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> deleteReadingEntry({
+    required String logId,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/fleet/readings/delete'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'logId': logId}),
+      ).timeout(const Duration(seconds: 10));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) return {'success': true, 'stationTotals': data['stationTotals']};
+      return {'success': false, 'error': data['error'] ?? 'Failed to delete reading'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
     }
   }
 }

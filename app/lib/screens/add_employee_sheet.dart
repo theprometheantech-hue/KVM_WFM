@@ -24,9 +24,10 @@ Future<void> showAddEmployeeSheet({
   bool isSaving = false;
   String? modalError;
   String selectedRole = 'employee';
+  final List<String> availableHubs = tracker.hubNames;
   String selectedZone = (tracker.isSupervisorRestricted && tracker.currentHrmsZone != 'ALL')
       ? tracker.currentHrmsZone
-      : 'North';
+      : (tracker.hubNames.isNotEmpty ? tracker.hubNames.first : 'North');
 
   final availableStations = tracker.visibleStations.isNotEmpty ? tracker.visibleStations : tracker.stations;
   String selectedStationId = preselectedStationId ??
@@ -182,15 +183,15 @@ Future<void> showAddEmployeeSheet({
                       const SizedBox(height: 14),
                       if (selectedRole == 'supervisor') ...[
                         DropdownButtonFormField<String>(
-                          value: selectedZone,
+                          value: availableHubs.contains(selectedZone) ? selectedZone : availableHubs.first,
                           isExpanded: true,
                           decoration: InputDecoration(
-                            labelText: tr('assign_zone_label'),
-                            prefixIcon: const Icon(Icons.map_outlined),
+                            labelText: tr('hub_area_label'),
+                            prefixIcon: const Icon(Icons.hub_outlined),
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                           ),
-                          items: kZones.map((z) => DropdownMenuItem(value: z, child: Text('$z Zone'))).toList(),
+                          items: availableHubs.map((z) => DropdownMenuItem(value: z, child: Text(z))).toList(),
                           onChanged: isSaving
                               ? null
                               : (val) {
@@ -206,7 +207,7 @@ Future<void> showAddEmployeeSheet({
                             border: Border.all(color: Colors.indigo.shade200),
                           ),
                           child: const Text(
-                            'Manager oversees all Zonal Areas (North, South, East, West) and Supervisors.',
+                            'Manager oversees all operational Hubs / Areas and Supervisors.',
                             style: TextStyle(fontSize: 12, color: Colors.indigo, fontWeight: FontWeight.w600),
                           ),
                         ),

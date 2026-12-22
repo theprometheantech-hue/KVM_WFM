@@ -20,6 +20,7 @@ class StationDutyLog {
   final int todayCratesDispatched;
   final bool missedCheckout;
   final String? lastCheckinAt;
+  final String? lastGpsAt;
   final String lastUpdatedTime;
   final String faultStatus; // 'OPERATIONAL' or 'FAULT'
   final String? faultType;
@@ -47,6 +48,7 @@ class StationDutyLog {
     this.todayCratesDispatched = 0,
     this.missedCheckout = false,
     this.lastCheckinAt,
+    this.lastGpsAt,
     required this.lastUpdatedTime,
     this.faultStatus = 'OPERATIONAL',
     this.faultType,
@@ -74,6 +76,7 @@ class StationDutyLog {
     int? todayCratesDispatched,
     bool? missedCheckout,
     String? lastCheckinAt,
+    String? lastGpsAt,
     String? lastUpdatedTime,
     String? faultStatus,
     String? faultType,
@@ -101,6 +104,7 @@ class StationDutyLog {
       todayCratesDispatched: todayCratesDispatched ?? this.todayCratesDispatched,
       missedCheckout: missedCheckout ?? this.missedCheckout,
       lastCheckinAt: lastCheckinAt ?? this.lastCheckinAt,
+      lastGpsAt: lastGpsAt ?? this.lastGpsAt,
       lastUpdatedTime: lastUpdatedTime ?? this.lastUpdatedTime,
       faultStatus: faultStatus ?? this.faultStatus,
       faultType: faultType ?? this.faultType,

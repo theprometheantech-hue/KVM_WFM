@@ -14,6 +14,9 @@ import 'cash_reconciliation_screen.dart';
 import 'location_details_modal.dart';
 import 'credentials_success_dialog.dart';
 import 'add_employee_sheet.dart';
+import 'leave_management_sheet.dart';
+import 'activity_and_complaints_sheets.dart';
+import 'manage_hubs_sheet.dart';
 import 'login_screen.dart';
 
 class SupervisorMonitorScreen extends StatefulWidget {
@@ -114,15 +117,88 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                       separatorBuilder: (_, __) => const SizedBox(height: 8),
                       itemBuilder: (_, idx) {
                         final l = logs[idx];
+                        final roleStr = (l['role'] ?? 'S').toString();
+                        final fullName = (l['fullName'] ?? '').toString();
+                        final empId = (l['employeeId'] ?? '').toString();
+                        final zoneStr = (l['zone'] ?? 'ALL').toString();
+                        final loginTimeStr = (l['loginTime'] ?? '').toString();
                         return Card(
-                          child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor: Colors.indigo.shade50,
-                              child: Text((l['role'] ?? 'S').toString().substring(0, 1).toUpperCase(), style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.indigo)),
+                          elevation: 1,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide(color: Colors.grey.shade200),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                CircleAvatar(
+                                  radius: 18,
+                                  backgroundColor: Colors.indigo.shade50,
+                                  child: Text(
+                                    roleStr.isNotEmpty ? roleStr.substring(0, 1).toUpperCase() : 'S',
+                                    style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.indigo),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              '$fullName ($empId)',
+                                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: Colors.indigo.shade50,
+                                              borderRadius: BorderRadius.circular(6),
+                                            ),
+                                            child: Text(
+                                              roleStr.toUpperCase(),
+                                              style: TextStyle(
+                                                fontSize: 9.5,
+                                                fontWeight: FontWeight.bold,
+                                                color: Colors.indigo.shade800,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        'Zone: $zoneStr',
+                                        style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                                      ),
+                                      const SizedBox(height: 5),
+                                      Row(
+                                        children: [
+                                          const Icon(Icons.access_time_filled, size: 13, color: AppColors.primary),
+                                          const SizedBox(width: 5),
+                                          Expanded(
+                                            child: Text(
+                                              loginTimeStr,
+                                              style: const TextStyle(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: AppColors.primary,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
-                            title: Text('${l['fullName'] ?? ''} (${l['employeeId'] ?? ''})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                            subtitle: Text('Role: ${l['role'] ?? ''} • Zone: ${l['zone'] ?? 'ALL'}', style: const TextStyle(fontSize: 11)),
-                            trailing: Text('${l['loginTime'] ?? ''}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.primary)),
                           ),
                         );
                       },
@@ -141,7 +217,8 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
     final codeCtrl = TextEditingController(text: stn.machineCode);
     final addressCtrl = TextEditingController(text: stn.address ?? '');
     String selectedWorkerId = stn.employeeId;
-    String selectedZone = kZones.contains(stn.zone) ? stn.zone : 'North';
+    final hubOptions = <String>{...tracker.hubNames, if (stn.zone.isNotEmpty) stn.zone}.toList();
+    String selectedZone = hubOptions.contains(stn.zone) ? stn.zone : hubOptions.first;
     bool isSaving = false;
 
     showModalBottomSheet(
@@ -264,12 +341,14 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                         value: selectedZone,
                         isExpanded: true,
                         decoration: InputDecoration(
-                          labelText: 'Zonal Area *',
-                          prefixIcon: const Icon(Icons.map_outlined),
+                          labelText: tr('hub_area_label'),
+                          prefixIcon: const Icon(Icons.hub_outlined),
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                         ),
-                        items: kZones.map((z) => DropdownMenuItem(value: z, child: Text('$z Zone'))).toList(),
+                        items: (<String>{...tracker.hubNames, selectedZone}.toList())
+                            .map((z) => DropdownMenuItem(value: z, child: Text(z)))
+                            .toList(),
                         onChanged: isSaving ? null : (val) {
                           if (val != null) setModalState(() => selectedZone = val);
                         },
@@ -860,9 +939,10 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
   void _showAddLocationModal() {
     final locationNameCtrl = TextEditingController();
     final codeCtrl = TextEditingController();
+    final hubOptions = tracker.hubNames;
     String selectedZone = (tracker.isSupervisorRestricted && tracker.currentHrmsZone != 'ALL')
         ? tracker.currentHrmsZone
-        : 'North';
+        : hubOptions.first;
     String? modalError;
     bool isSaving = false;
 
@@ -964,15 +1044,19 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                       ),
                       const SizedBox(height: 14),
                       DropdownButtonFormField<String>(
-                        value: selectedZone,
+                        value: (<String>{...tracker.hubNames, selectedZone}.contains(selectedZone))
+                            ? selectedZone
+                            : tracker.hubNames.first,
                         isExpanded: true,
                         decoration: InputDecoration(
-                          labelText: 'Zonal Area *',
-                          prefixIcon: const Icon(Icons.map_outlined),
+                          labelText: tr('hub_area_label'),
+                          prefixIcon: const Icon(Icons.hub_outlined),
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                         ),
-                        items: kZones.map((z) => DropdownMenuItem(value: z, child: Text('$z Zone'))).toList(),
+                        items: (<String>{...tracker.hubNames, selectedZone}.toList())
+                            .map((z) => DropdownMenuItem(value: z, child: Text(z)))
+                            .toList(),
                         onChanged: isSaving ? null : (val) {
                           if (val != null) setModalState(() => selectedZone = val);
                         },
@@ -1948,7 +2032,6 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
             ),
             onPressed: () async {
               Navigator.pop(ctx);
-              Navigator.pop(context);
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(content: Text('Deleting station ${stn.stationId} from database...')),
               );
@@ -2020,32 +2103,37 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
               child: LanguageToggleButton(isCompact: true),
             ),
           ),
-          Stack(
-            alignment: Alignment.center,
-            children: [
-              IconButton(
-                icon: Icon(
-                  Icons.notifications_outlined,
-                  color: tracker.faultLogs.any((f) => f.status == 'OPEN') ? Colors.red.shade700 : Colors.blueGrey,
+          Builder(builder: (_) {
+            final alertCount = tracker.faultLogs.where((f) => f.status == 'OPEN').length +
+                tracker.openComplaintsCount +
+                tracker.pendingApprovalsCount;
+            return Stack(
+              alignment: Alignment.center,
+              children: [
+                IconButton(
+                  icon: Icon(
+                    Icons.notifications_outlined,
+                    color: alertCount > 0 ? Colors.red.shade700 : Colors.blueGrey,
+                  ),
+                  tooltip: tr('activity_center'),
+                  onPressed: () => showActivityCenterSheet(context),
                 ),
-                tooltip: 'Machine Fault Notifications',
-                onPressed: _showFaultHistoryModal,
-              ),
-              if (tracker.faultLogs.any((f) => f.status == 'OPEN'))
-                Positioned(
-                  right: 8,
-                  top: 8,
-                  child: Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle),
-                    child: Text(
-                      '${tracker.faultLogs.where((f) => f.status == 'OPEN').length}',
-                      style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
+                if (alertCount > 0)
+                  Positioned(
+                    right: 6,
+                    top: 6,
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle),
+                      child: Text(
+                        '$alertCount',
+                        style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
+                      ),
                     ),
                   ),
-                ),
-            ],
-          ),
+              ],
+            );
+          }),
           IconButton(
             icon: const Icon(Icons.sync, color: Colors.blueAccent),
             tooltip: tr('sync_cloud'),
@@ -2064,6 +2152,14 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
               onSelected: (val) {
                 if (val == 'cash') {
                   Navigator.push(context, MaterialPageRoute(builder: (_) => const CashReconciliationScreen()));
+                } else if (val == 'leaves') {
+                  showLeaveManagementSheet(context, initialShowApprovals: true);
+                } else if (val == 'complaints') {
+                  showCustomerComplaintsBoardSheet(context);
+                } else if (val == 'faults') {
+                  _showFaultHistoryModal();
+                } else if (val == 'hubs') {
+                  showManageHubsSheet(context);
                 } else if (val == 'staff_roster') {
                   _showStaffRosterSheet();
                 } else if (val == 'staff_mgmt') {
@@ -2105,6 +2201,51 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                 }
               },
               itemBuilder: (ctx) => [
+                PopupMenuItem(
+                  value: 'leaves',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.event_note_rounded, color: AppColors.primary, size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '${tr('leave_management')} (${tracker.pendingApprovalsCount})',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'complaints',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.support_agent_rounded, color: Colors.deepOrange, size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '${tr('complaints_board')} (${tracker.openComplaintsCount})',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'faults',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.warning_amber_rounded, color: Colors.redAccent, size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Machine Faults (${tracker.faultLogs.where((f) => f.status == 'OPEN').length})',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 PopupMenuItem(
                   value: 'cash',
                   child: Row(
@@ -2167,6 +2308,16 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                 ),
                 if (!tracker.isSupervisorRestricted) ...[
                   PopupMenuItem(
+                    value: 'hubs',
+                    child: Row(
+                      children: [
+                        const Icon(Icons.hub_rounded, color: Colors.indigo, size: 20),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(tr('manage_hubs'), overflow: TextOverflow.ellipsis)),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
                     value: 'login_logs',
                     child: Row(
                       children: [
@@ -2212,6 +2363,27 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
               ],
             ),
           ] else ...[
+            if (!tracker.isSupervisorRestricted)
+              IconButton(
+                icon: const Icon(Icons.hub_rounded, color: Colors.indigo),
+                tooltip: tr('manage_hubs'),
+                onPressed: () => showManageHubsSheet(context),
+              ),
+            IconButton(
+              icon: const Icon(Icons.event_note_rounded, color: AppColors.primary),
+              tooltip: '${tr('leave_management')} (${tracker.pendingApprovalsCount})',
+              onPressed: () => showLeaveManagementSheet(context, initialShowApprovals: true),
+            ),
+            IconButton(
+              icon: const Icon(Icons.support_agent_rounded, color: Colors.deepOrange),
+              tooltip: '${tr('complaints_board')} (${tracker.openComplaintsCount})',
+              onPressed: () => showCustomerComplaintsBoardSheet(context),
+            ),
+            IconButton(
+              icon: const Icon(Icons.warning_amber_rounded, color: Colors.redAccent),
+              tooltip: 'Machine Faults (${tracker.faultLogs.where((f) => f.status == 'OPEN').length})',
+              onPressed: _showFaultHistoryModal,
+            ),
             IconButton(
               icon: const Icon(Icons.currency_rupee, color: Colors.green),
               tooltip: tr('cash_audit_title'),
@@ -2564,16 +2736,76 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                       const SizedBox(height: 8),
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
+                        physics: const BouncingScrollPhysics(),
                         child: Row(
                           children: [
-                            for (final z in ['All', ...kZones]) ...[
-                              ChoiceChip(
-                                label: Text(z == 'All' ? tr('all_zones') : '$z Zone', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-                                selected: _selectedZone == z,
-                                onSelected: (_) => setState(() => _selectedZone = z),
-                              ),
-                              const SizedBox(width: 6),
+                            for (final z in ['All', ...tracker.hubNames]) ...[
+                              Builder(builder: (_) {
+                                final isSelected = _selectedZone == z;
+                                final label = z == 'All' ? tr('all_hubs') : z;
+                                return InkWell(
+                                  onTap: () => setState(() => _selectedZone = z),
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                                    decoration: BoxDecoration(
+                                      color: isSelected ? Colors.blue.shade700 : Colors.white,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: isSelected ? Colors.blue.shade700 : Colors.grey.shade400,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (isSelected) ...[
+                                          const Icon(Icons.check, size: 15, color: Colors.white),
+                                          const SizedBox(width: 6),
+                                        ],
+                                        Text(
+                                          label,
+                                          softWrap: false,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: isSelected ? Colors.white : Colors.black87,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              }),
+                              const SizedBox(width: 8),
                             ],
+                            InkWell(
+                              onTap: () => showManageHubsSheet(context),
+                              borderRadius: BorderRadius.circular(10),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                                decoration: BoxDecoration(
+                                  color: Colors.indigo.shade50,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: Colors.indigo.shade300),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.tune_rounded, size: 14, color: Colors.indigo.shade800),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      tr('manage_hubs'),
+                                      softWrap: false,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.indigo.shade900,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -2659,6 +2891,7 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                     (context, index) {
                       final stn = filtered[index];
                       final isVacant = stn.employeeName == 'Unassigned' || stn.employeeName.isEmpty;
+                      final onLeaveToday = tracker.hasApprovedLeaveToday(stn.employeeId);
 
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 10),
@@ -2675,7 +2908,7 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                                   onAdd: _showAddLocationModal,
                                   onAddEmployee: () => _showAddEmployeeModal(preselectedStationId: stn.stationId),
                                   onEdit: () => _showEditStationModal(stn),
-                                  onDelete: tracker.isSupervisorRestricted ? () {} : () => _confirmDeleteStation(stn),
+                                  onDelete: tracker.isSupervisorRestricted ? null : () => _confirmDeleteStation(stn),
                                 ),
                               );
                             },
@@ -2694,7 +2927,8 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                                             Text(stn.stationName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                                             Text(
                                               'Station ID: ${stn.stationId} | Machine: ${stn.machineCode} • ${stn.zone} Zone'
-                                              '${stn.isPresent && stn.lastCheckinAt != null ? ' • In: ${stn.lastCheckinAt}' : ''}',
+                                              '${stn.isPresent && stn.lastCheckinAt != null ? ' • In: ${stn.lastCheckinAt}' : ''}'
+                                              '${stn.isPresent && stn.lastGpsAt != null && stn.lastGpsAt!.isNotEmpty ? ' • GPS: ${stn.lastGpsAt}' : ''}',
                                               style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
                                             ),
                                           ],
@@ -2719,13 +2953,19 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                                           Container(
                                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                             decoration: BoxDecoration(
-                                              color: stn.isPresent ? Colors.green.shade50 : Colors.red.shade50,
+                                              color: stn.isPresent
+                                                  ? Colors.green.shade50
+                                                  : (onLeaveToday ? Colors.orange.shade50 : Colors.red.shade50),
                                               borderRadius: BorderRadius.circular(8),
                                             ),
                                             child: Text(
-                                              stn.isPresent ? tr('staff_present') : tr('no_staff_absent'),
+                                              stn.isPresent
+                                                  ? tr('staff_present')
+                                                  : (onLeaveToday ? tr('on_leave_badge') : tr('no_staff_absent')),
                                               style: TextStyle(
-                                                color: stn.isPresent ? Colors.green.shade700 : Colors.red.shade700,
+                                                color: stn.isPresent
+                                                    ? Colors.green.shade700
+                                                    : (onLeaveToday ? Colors.orange.shade800 : Colors.red.shade700),
                                                 fontWeight: FontWeight.bold,
                                                 fontSize: 11,
                                               ),

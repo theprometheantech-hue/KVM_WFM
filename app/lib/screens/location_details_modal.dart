@@ -146,7 +146,8 @@ class LocationDetailsModal extends StatelessWidget {
                       children: [
                         const Text('Shift GPS Location Verified', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                         Text(
-                          '${station.checkinLatitude!.toStringAsFixed(6)}, ${station.checkinLongitude!.toStringAsFixed(6)}',
+                          '${station.checkinLatitude!.toStringAsFixed(6)}, ${station.checkinLongitude!.toStringAsFixed(6)}'
+                          '${station.lastGpsAt != null && station.lastGpsAt!.isNotEmpty ? ' • Ping: ${station.lastGpsAt}' : ''}',
                           style: TextStyle(fontSize: 11, color: Colors.blue.shade900, fontFamily: 'monospace'),
                         ),
                       ],

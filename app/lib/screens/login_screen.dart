@@ -217,6 +217,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
           tracker.currentRole = 'employee';
           tracker.activeEmployeeName = emp.fullName;
           tracker.activeEmployeeId = emp.employeeId;
+          tracker.activeStationId = targetStationId;
         }
 
         final isMgr = emp.employeeId.toUpperCase().startsWith('MGR-') || emp.role == 'manager';
@@ -542,7 +543,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                 ),
                 const Center(
                   child: Text(
-                    'KVM WFM • Version 1.1.1',
+                    'KVM WFM • Version 1.2.0',
                     style: TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.w500),
                   ),
                 ),

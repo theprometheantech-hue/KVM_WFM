@@ -8,6 +8,7 @@ import '../../data/services/tracker_service.dart';
 import '../../data/services/api_service.dart';
 import 'credentials_success_dialog.dart';
 import 'add_employee_sheet.dart';
+import 'manage_hubs_sheet.dart';
 
 class AdminStaffManagementScreen extends StatefulWidget {
   const AdminStaffManagementScreen({super.key});
@@ -233,6 +234,12 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
               child: LanguageToggleButton(isCompact: true),
             ),
           ),
+          if (!tracker.isSupervisorRestricted)
+            IconButton(
+              icon: const Icon(Icons.hub_rounded),
+              tooltip: tr('manage_hubs'),
+              onPressed: () => showManageHubsSheet(context),
+            ),
           IconButton(
             icon: _isSyncing
                 ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
