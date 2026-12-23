@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../core/theme/app_colors.dart';
 import '../core/localization/language_service.dart';
 import '../data/models/leave_and_activity_models.dart';
+import '../data/services/api_service.dart';
 import '../data/services/tracker_service.dart';
 
 Future<void> showLeaveManagementSheet(
@@ -40,7 +42,11 @@ class _LeaveManagementModalState extends State<_LeaveManagementModal> {
   DateTime _endDate = DateTime.now().add(const Duration(days: 1));
   bool _submitting = false;
   bool _loading = true;
+  bool _loadingMonthly = false;
   String _approvalFilter = 'PENDING'; // PENDING | ALL
+  String _adminSubTab = 'APPROVALS'; // APPROVALS | MONTHLY
+  DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month);
+  Map<String, dynamic>? _monthlySummary;
 
   // Active tab index:
   // Employee: 0 = Apply, 1 = My Leaves
@@ -80,7 +86,38 @@ class _LeaveManagementModalState extends State<_LeaveManagementModal> {
     } else {
       await tracker.refreshLeaves();
     }
+    await _loadMonthlySummary();
     if (mounted) setState(() => _loading = false);
+  }
+
+  String _fmtMonth(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}';
+
+  String _prettyMonth(DateTime d) {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return '${months[d.month - 1]} ${d.year}';
+  }
+
+  Future<void> _loadMonthlySummary() async {
+    if (mounted) setState(() => _loadingMonthly = true);
+    final role = tracker.currentHrmsRole;
+    final res = await ApiService.fetchMonthlyLeaveSummary(
+      month: _fmtMonth(_selectedMonth),
+      employeeId: role == 'employee' ? tracker.activeEmployeeId : null,
+      zone: tracker.isSupervisorRestricted ? tracker.currentHrmsZone : null,
+    );
+    if (!mounted) return;
+    setState(() {
+      _monthlySummary = res;
+      _loadingMonthly = false;
+    });
+  }
+
+  void _changeMonth(int delta) {
+    setState(() {
+      _selectedMonth = DateTime(_selectedMonth.year, _selectedMonth.month + delta);
+    });
+    _loadMonthlySummary();
   }
 
   @override
@@ -230,9 +267,9 @@ class _LeaveManagementModalState extends State<_LeaveManagementModal> {
       minChildSize: 0.5,
       maxChildSize: 0.96,
       builder: (_, scrollCtrl) => Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
         ),
         child: Column(
           children: [
@@ -289,30 +326,49 @@ class _LeaveManagementModalState extends State<_LeaveManagementModal> {
                   children: [
                     if (isSupervisor)
                       _tabPill(0, '${tr('leave_approvals')} (${tracker.pendingApprovalsCount})'),
-                    if (isSupervisor) const SizedBox(width: 8),
+                    if (isSupervisor) const SizedBox(width: 6),
                     _tabPill(isSupervisor ? 1 : 0, tr('apply_leave')),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     _tabPill(isSupervisor ? 2 : 1, tr('my_leaves')),
+                    if (isSupervisor) ...[
+                      const SizedBox(width: 6),
+                      _tabPill(3, 'Monthly'),
+                    ],
                   ],
                 ),
               )
             else
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                child: Row(
-                  children: [
-                    ChoiceChip(
-                      label: Text('Pending (${tracker.pendingApprovalsCount})'),
-                      selected: _approvalFilter == 'PENDING',
-                      onSelected: (_) => setState(() => _approvalFilter = 'PENDING'),
-                    ),
-                    const SizedBox(width: 8),
-                    ChoiceChip(
-                      label: const Text('All History'),
-                      selected: _approvalFilter == 'ALL',
-                      onSelected: (_) => setState(() => _approvalFilter = 'ALL'),
-                    ),
-                  ],
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      ChoiceChip(
+                        label: Text('Pending (${tracker.pendingApprovalsCount})'),
+                        selected: _adminSubTab == 'APPROVALS' && _approvalFilter == 'PENDING',
+                        onSelected: (_) => setState(() {
+                          _adminSubTab = 'APPROVALS';
+                          _approvalFilter = 'PENDING';
+                        }),
+                      ),
+                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        label: const Text('All History'),
+                        selected: _adminSubTab == 'APPROVALS' && _approvalFilter == 'ALL',
+                        onSelected: (_) => setState(() {
+                          _adminSubTab = 'APPROVALS';
+                          _approvalFilter = 'ALL';
+                        }),
+                      ),
+                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        label: const Text('Monthly Register'),
+                        selected: _adminSubTab == 'MONTHLY',
+                        onSelected: (_) => setState(() => _adminSubTab = 'MONTHLY'),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             const Divider(height: 12),
@@ -335,7 +391,7 @@ class _LeaveManagementModalState extends State<_LeaveManagementModal> {
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
           decoration: BoxDecoration(
-            color: selected ? AppColors.primary : Colors.grey.shade100,
+            color: selected ? context.brandAccent : context.surfaceVariantBg,
             borderRadius: BorderRadius.circular(10),
           ),
           alignment: Alignment.center,
@@ -346,7 +402,7 @@ class _LeaveManagementModalState extends State<_LeaveManagementModal> {
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.bold,
-              color: selected ? Colors.white : AppColors.textPrimary,
+              color: selected ? Colors.white : context.primaryText,
             ),
           ),
         ),
@@ -356,11 +412,15 @@ class _LeaveManagementModalState extends State<_LeaveManagementModal> {
 
   Widget _buildBody(ScrollController scrollCtrl, bool isManagerOrAdmin, bool isSupervisor) {
     if (isManagerOrAdmin) {
+      if (_adminSubTab == 'MONTHLY') {
+        return _buildMonthlyRegister(scrollCtrl);
+      }
       return _buildApprovalsList(scrollCtrl, forAdminOrManager: true);
     }
     if (isSupervisor) {
       if (_tabIndex == 0) return _buildApprovalsList(scrollCtrl, forAdminOrManager: false);
       if (_tabIndex == 1) return _buildApplyForm(scrollCtrl, isSupervisor: true);
+      if (_tabIndex == 3) return _buildMonthlyRegister(scrollCtrl);
       return _buildMyLeavesList(scrollCtrl);
     }
     if (_tabIndex == 0) return _buildApplyForm(scrollCtrl, isSupervisor: false);
@@ -375,20 +435,20 @@ class _LeaveManagementModalState extends State<_LeaveManagementModal> {
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: Colors.blue.shade50,
+            color: context.softTint(AppColors.info, lightAlpha: 0.08, darkAlpha: 0.18),
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: Colors.blue.shade200),
+            border: Border.all(color: context.brandAccent.withOpacity(0.35)),
           ),
           child: Row(
             children: [
-              Icon(Icons.info_outline, color: Colors.blue.shade700, size: 20),
+              Icon(Icons.info_outline, color: context.brandAccent, size: 20),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   isSupervisor
                       ? 'Zonal Supervisor leave requests are routed directly to Managers & Admin for approval.'
                       : 'Your leave request goes to your Zonal Supervisor, Manager & Admin.',
-                  style: TextStyle(fontSize: 12, color: Colors.blue.shade900),
+                  style: TextStyle(fontSize: 12, color: context.primaryText),
                 ),
               ),
             ],
@@ -439,13 +499,13 @@ class _LeaveManagementModalState extends State<_LeaveManagementModal> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
-              color: Colors.teal.shade50,
+              color: context.softTint(Colors.teal, lightAlpha: 0.08, darkAlpha: 0.18),
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: Colors.teal.shade200),
+              border: Border.all(color: Colors.teal.withOpacity(0.4)),
             ),
             child: Text(
               'Total Requested: $_daysCount ${_daysCount == 1 ? 'Day' : 'Days'}',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.teal.shade800),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.isDark ? Colors.tealAccent.shade200 : Colors.teal.shade800),
             ),
           ),
         ),
@@ -475,17 +535,264 @@ class _LeaveManagementModalState extends State<_LeaveManagementModal> {
     );
   }
 
+  Widget _monthSelectorBar({Widget? trailing}) {
+    return Row(
+      children: [
+        IconButton(
+          icon: const Icon(Icons.chevron_left_rounded),
+          onPressed: () => _changeMonth(-1),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: AppColors.primary.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            _prettyMonth(_selectedMonth),
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: AppColors.primary),
+          ),
+        ),
+        IconButton(
+          icon: const Icon(Icons.chevron_right_rounded),
+          onPressed: () => _changeMonth(1),
+        ),
+        const Spacer(),
+        if (trailing != null) trailing,
+      ],
+    );
+  }
+
   Widget _buildMyLeavesList(ScrollController scrollCtrl) {
     final mine = tracker.leaveRequests.where((l) => l.employeeId == tracker.activeEmployeeId).toList();
-    if (mine.isEmpty) {
-      return const Center(child: Text('No leave applications submitted yet.', style: TextStyle(color: AppColors.textSecondary)));
-    }
-    return ListView.separated(
+    final employeesList = List<Map<String, dynamic>>.from((_monthlySummary?['employees'] as List?) ?? const []);
+    final myMonthly = employeesList.cast<Map<String, dynamic>?>().firstWhere(
+          (e) => e?['employeeId'] == tracker.activeEmployeeId,
+          orElse: () => null,
+        );
+    final daysInMonth = (_monthlySummary?['daysInMonth'] as num?)?.toInt() ??
+        DateTime(_selectedMonth.year, _selectedMonth.month + 1, 0).day;
+    final calMap = Map<String, dynamic>.from((myMonthly?['dailyCalendar'] as Map?) ?? const {});
+
+    final approved = (myMonthly?['approvedLeaveDays'] as num?)?.toInt() ?? 0;
+    final pending = (myMonthly?['pendingLeaveDays'] as num?)?.toInt() ?? 0;
+    final remaining = (myMonthly?['remainingBalance'] as num?)?.toInt() ?? 2;
+    final excessLop = (myMonthly?['excessLopDays'] as num?)?.toInt() ?? 0;
+    final present = (myMonthly?['presentDays'] as num?)?.toInt() ?? 0;
+
+    return ListView(
       controller: scrollCtrl,
       padding: const EdgeInsets.all(16),
-      itemCount: mine.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
-      itemBuilder: (_, i) => _leaveCard(mine[i], canReview: false),
+      children: [
+        _monthSelectorBar(),
+        const SizedBox(height: 8),
+        if (_loadingMonthly)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 16),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else ...[
+          Row(
+            children: [
+              _miniStat('Present', '$present', AppColors.success),
+              const SizedBox(width: 6),
+              _miniStat('Approved', '$approved', Colors.blue),
+              const SizedBox(width: 6),
+              _miniStat('Pending', '$pending', Colors.orange.shade700),
+              const SizedBox(width: 6),
+              _miniStat(
+                excessLop > 0 ? 'Excess LOP' : 'Balance',
+                excessLop > 0 ? '$excessLop' : '$remaining/2',
+                excessLop > 0 ? AppColors.error : Colors.teal,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Card(
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: Colors.grey.shade300),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Monthly Attendance & Leave Strip', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 5,
+                    runSpacing: 5,
+                    children: List.generate(daysInMonth, (index) {
+                      final day = index + 1;
+                      final dKey = '${_fmtMonth(_selectedMonth)}-${day.toString().padLeft(2, '0')}';
+                      final status = calMap[dKey]?.toString() ?? '';
+                      Color bg = Colors.grey.shade100;
+                      Color fg = Colors.grey.shade700;
+                      if (status == 'PRESENT') {
+                        bg = Colors.green.shade100;
+                        fg = Colors.green.shade800;
+                      } else if (status == 'APPROVED_LEAVE') {
+                        bg = Colors.blue.shade100;
+                        fg = Colors.blue.shade800;
+                      } else if (status == 'PENDING_LEAVE') {
+                        bg = Colors.amber.shade100;
+                        fg = Colors.amber.shade900;
+                      }
+                      return Container(
+                        width: 26,
+                        height: 26,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
+                        child: Text('$day', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: fg)),
+                      );
+                    }),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Green: Present • Blue: Approved Leave • Amber: Pending Leave',
+                    style: TextStyle(fontSize: 10, color: AppColors.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 14),
+        const Text('Leave Applications', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+        const SizedBox(height: 8),
+        if (mine.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 20),
+            child: Center(child: Text('No leave applications submitted yet.', style: TextStyle(color: AppColors.textSecondary))),
+          )
+        else
+          ...mine.map((l) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _leaveCard(l, canReview: false),
+              )),
+      ],
+    );
+  }
+
+  Widget _miniStat(String label, String val, Color color) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(
+          children: [
+            Text(val, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: color)),
+            Text(label, style: const TextStyle(fontSize: 10, color: AppColors.textSecondary), overflow: TextOverflow.ellipsis),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMonthlyRegister(ScrollController scrollCtrl) {
+    final rows = List<Map<String, dynamic>>.from((_monthlySummary?['employees'] as List?) ?? const []);
+
+    return ListView(
+      controller: scrollCtrl,
+      padding: const EdgeInsets.all(16),
+      children: [
+        _monthSelectorBar(
+          trailing: OutlinedButton.icon(
+            icon: const Icon(Icons.download_rounded, size: 16),
+            label: const Text('CSV', style: TextStyle(fontSize: 12)),
+            onPressed: rows.isEmpty
+                ? null
+                : () {
+                    final sb = StringBuffer();
+                    sb.writeln('Month,Employee ID,Name,Role,Hub,Station,Present Days,Casual,Sick,Emergency,Earned,Approved Total,Pending,Quota,Balance,Excess LOP');
+                    for (final r in rows) {
+                      sb.writeln(
+                        '"${_fmtMonth(_selectedMonth)}","${r['employeeId']}","${r['fullName']}","${r['role']}","${r['zone']}","${r['stationName'] ?? ''}","${r['presentDays']}","${r['casualDays']}","${r['sickDays']}","${r['emergencyDays']}","${r['earnedDays']}","${r['approvedLeaveDays']}","${r['pendingLeaveDays']}","${r['monthlyQuota']}","${r['remainingBalance']}","${r['excessLopDays']}"',
+                      );
+                    }
+                    Clipboard.setData(ClipboardData(text: sb.toString()));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Monthly Leave Register CSV copied!'), backgroundColor: Colors.green),
+                    );
+                  },
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (_loadingMonthly)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 30),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (rows.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 30),
+            child: Center(child: Text('No staff data for this month.', style: TextStyle(color: AppColors.textSecondary))),
+          )
+        else
+          ...rows.map((r) {
+            final lop = (r['excessLopDays'] as num?)?.toInt() ?? 0;
+            final bal = (r['remainingBalance'] as num?)?.toInt() ?? 0;
+            return Card(
+              elevation: 1,
+              margin: const EdgeInsets.only(bottom: 10),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${r['fullName']} (${r['employeeId']})',
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: (lop > 0 ? AppColors.error : AppColors.success).withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            lop > 0 ? 'LOP: $lop d' : 'Bal: $bal/${r['monthlyQuota'] ?? 2}',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.bold,
+                              color: lop > 0 ? AppColors.error : AppColors.success,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${(r['role'] ?? 'employee').toString().toUpperCase()} • ${r['zone'] ?? ''} Hub${(r['stationName'] ?? '').toString().isNotEmpty ? ' • ${r['stationName']}' : ''}',
+                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        Text('Present: ${r['presentDays']}d', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.success)),
+                        Text('Approved: ${r['approvedLeaveDays']}d', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Colors.blue)),
+                        Text('Pending: ${r['pendingLeaveDays']}d', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Colors.orange.shade800)),
+                        Text('C:${r['casualDays']} S:${r['sickDays']} E:${r['earnedDays']}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+      ],
     );
   }
 

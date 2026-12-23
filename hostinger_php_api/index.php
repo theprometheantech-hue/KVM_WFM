@@ -52,6 +52,9 @@ function autoMigrateColumns($pdo)
                 'missed_checkout_warning' => 'BOOLEAN DEFAULT FALSE',
                 'last_missed_checkout_at' => 'VARCHAR(60) DEFAULT NULL',
             ],
+            'login_attendance' => [
+                'station_name' => "VARCHAR(150) DEFAULT ''",
+            ],
         ];
         foreach ($cols as $tbl => $colList) {
             $existing = [];
@@ -972,28 +975,33 @@ if (($uri === '/api/attendance/shift-checkin' || $uri === '/attendance/shift-che
         $stnZone = $stnRow['zone'] ?? 'North';
         $stnDisplay = !empty($locationName) ? $locationName : ($stnRow['station_name'] ?? $realStnId);
 
-        if ($status === 'OFF_DUTY' || $status === 'AUTO_CHECKOUT_12H') {
-            $isAuto = ($status === 'AUTO_CHECKOUT_12H');
-            $entryType = $isAuto ? 'AUTO_CHECKOUT_12H' : 'SHIFT_CHECKOUT';
-            $lastUpdated = $isAuto ? "Auto Check-Out (12h) • $istPretty" : "Checked Out • $istPretty";
+        if ($status === 'OFF_DUTY' || $status === 'AUTO_CHECKOUT_12H' || $status === 'AUTO_GEOFENCE_1KM') {
+            $isAuto12h = ($status === 'AUTO_CHECKOUT_12H');
+            $isAutoGeo = ($status === 'AUTO_GEOFENCE_1KM');
+            $entryType = $isAuto12h ? 'AUTO_CHECKOUT_12H' : ($isAutoGeo ? 'AUTO_GEOFENCE_1KM' : 'SHIFT_CHECKOUT');
+            $lastUpdated = $isAuto12h
+                ? "Auto Check-Out (12h) • $istPretty"
+                : ($isAutoGeo ? "Auto Shift End (>1 km) • $istPretty" : "Checked Out • $istPretty");
 
             $stmt = $pdo->prepare("UPDATE stations SET is_present = FALSE, last_updated_time = ?, missed_checkout = ?, checkin_latitude = COALESCE(?, checkin_latitude), checkin_longitude = COALESCE(?, checkin_longitude), last_gps_at = CASE WHEN ? IS NOT NULL THEN ? ELSE last_gps_at END WHERE station_id = ? OR machine_code = ?");
-            $stmt->execute([$lastUpdated, $isAuto ? 1 : 0, $latitude, $longitude, $latitude, $istPretty, $realStnId, $realMchCode]);
+            $stmt->execute([$lastUpdated, $isAuto12h ? 1 : 0, $latitude, $longitude, $latitude, $istPretty, $realStnId, $realMchCode]);
 
             if ($latitude !== null && $longitude !== null) {
                 $locStmt = $pdo->prepare("INSERT INTO operator_location_logs (employee_id, employee_name, station_id, zone, latitude, longitude, event_type, logged_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
                 $locStmt->execute([$employeeId, $employeeName, $realStnId, $stnZone, $latitude, $longitude, $entryType, $istPretty]);
             }
 
-            if ($isAuto && !empty($employeeId)) {
+            if ($isAuto12h && !empty($employeeId)) {
                 $empFlag = $pdo->prepare("UPDATE employees SET missed_checkout_warning = TRUE, last_missed_checkout_at = ? WHERE employee_id = ?");
                 $empFlag->execute([$istPretty, $employeeId]);
             }
 
             $logId = "OUT-" . time() . "-" . rand(100, 999);
-            $summary = $isAuto
+            $summary = $isAuto12h
                 ? "Auto Checkout (12h limit): $stnDisplay ($istPretty)"
-                : "Checkout: $stnDisplay ($istPretty)";
+                : ($isAutoGeo
+                    ? "Auto Shift End (>1 km after 10 PM): $stnDisplay ($istPretty)"
+                    : "Checkout: $stnDisplay ($istPretty)");
             $logStmt = $pdo->prepare("INSERT INTO duty_logs (log_id, station_id, machine_code, employee_id, employee_name, entry_type, bottle_count, crate_count, vehicle_or_driver, timestamp) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?)");
             $logStmt->execute([$logId, $realStnId, $realMchCode, $employeeId, $employeeName, $entryType, $summary, $now]);
 
@@ -1006,9 +1014,11 @@ if (($uri === '/api/attendance/shift-checkin' || $uri === '/attendance/shift-che
                 $realStnId,
                 $stnDisplay,
                 'ATTENDANCE',
-                $isAuto ? "Missed Check-Out (12h Auto-Closed)" : "Shift Check-Out",
+                $isAuto12h
+                    ? "Missed Check-Out (12h Auto-Closed)"
+                    : ($isAutoGeo ? "Auto Shift End (>1 km after 10 PM)" : "Shift Check-Out"),
                 "$employeeName checked out at $stnDisplay ($istPretty)",
-                $isAuto ? 'ALERT' : 'INFO',
+                $isAuto12h ? 'ALERT' : 'INFO',
                 $latitude,
                 $longitude
             );
@@ -1090,19 +1100,21 @@ if (($uri === '/api/attendance/ack-missed-warning' || $uri === '/attendance/ack-
     exit();
 }
 
-// 6C. Leadership Morning Login Tracking (Supervisors, Managers, Admin)
+// 6C. Staff Login Tracking (Employees, Supervisors, Managers, Admin)
 // POST /api/attendance/login-track
 if (($uri === '/api/attendance/login-track' || $uri === '/attendance/login-track') && $method === 'POST') {
     $data = getJsonBody();
     $empId = trim($data['employeeId'] ?? '');
     $fullName = trim($data['fullName'] ?? '');
-    $role = trim($data['role'] ?? 'supervisor');
+    $role = strtolower(trim($data['role'] ?? 'employee'));
     $zone = trim($data['zone'] ?? 'ALL');
+    $stationName = trim($data['stationName'] ?? '');
     $istPretty = date('d M Y, h:i A') . ' IST';
     $loginDate = date('Y-m-d');
     try {
-        $stmt = $pdo->prepare("INSERT INTO login_attendance (employee_id, full_name, role, zone, login_time, login_date) VALUES (?, ?, ?, ?, ?, ?)");
-        $stmt->execute([$empId, $fullName, $role, $zone, $istPretty, $loginDate]);
+        $stmt = $pdo->prepare("INSERT INTO login_attendance (employee_id, full_name, role, zone, station_name, login_time, login_date) VALUES (?, ?, ?, ?, ?, ?, ?)");
+        $stmt->execute([$empId, $fullName, $role, $zone, $stationName, $istPretty, $loginDate]);
+        $locSummary = !empty($stationName) ? "$stationName ($zone)" : "$zone Zone";
         logActivityNotification(
             $pdo,
             $empId,
@@ -1110,10 +1122,10 @@ if (($uri === '/api/attendance/login-track' || $uri === '/attendance/login-track
             $role,
             $zone,
             '',
-            "$zone Zone",
-            'SUPERVISOR_ACTION',
+            $locSummary,
+            $role === 'employee' ? 'ATTENDANCE' : 'SUPERVISOR_ACTION',
             ucfirst($role) . " Signed In",
-            "$fullName ($empId) logged in for $zone Zone at $istPretty",
+            "$fullName ($empId) logged in for $locSummary at $istPretty",
             'INFO'
         );
         echo json_encode(['success' => true, 'loginTime' => $istPretty]);
@@ -1126,9 +1138,157 @@ if (($uri === '/api/attendance/login-track' || $uri === '/attendance/login-track
 
 // GET /api/attendance/login-logs
 if (($uri === '/api/attendance/login-logs' || $uri === '/attendance/login-logs') && $method === 'GET') {
+    $roleFilter = strtolower(trim($_GET['role'] ?? ''));
+    $zoneFilter = trim($_GET['zone'] ?? '');
+    $dateFilter = trim($_GET['date'] ?? '');
     try {
-        $stmt = $pdo->query("SELECT id, employee_id AS employeeId, full_name AS fullName, role, zone, login_time AS loginTime, login_date AS loginDate FROM login_attendance ORDER BY id DESC LIMIT 100");
+        $sql = "SELECT id, employee_id AS employeeId, full_name AS fullName, role, zone, COALESCE(station_name, '') AS stationName, login_time AS loginTime, login_date AS loginDate FROM login_attendance WHERE 1=1";
+        $params = [];
+        if (!empty($roleFilter) && $roleFilter !== 'all') {
+            if ($roleFilter === 'leadership') {
+                $sql .= " AND LOWER(role) IN ('admin', 'manager', 'supervisor')";
+            } else {
+                $sql .= " AND LOWER(role) = ?";
+                $params[] = $roleFilter;
+            }
+        }
+        if (!empty($zoneFilter) && strtoupper($zoneFilter) !== 'ALL') {
+            $zones = parseHubList($zoneFilter);
+            if (!empty($zones)) {
+                $placeholders = implode(',', array_fill(0, count($zones), '?'));
+                $sql .= " AND zone IN ($placeholders)";
+                foreach ($zones as $zItem) {
+                    $params[] = $zItem;
+                }
+            }
+        }
+        if (!empty($dateFilter)) {
+            $sql .= " AND login_date = ?";
+            $params[] = $dateFilter;
+        }
+        $sql .= " ORDER BY id DESC LIMIT 300";
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
         echo json_encode(['success' => true, 'logs' => $stmt->fetchAll()]);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit();
+}
+
+// 6D. Dedicated Employee Shift Attendance Logs (12:00 PM - 10:00 PM IST Standard)
+// GET /api/attendance/shift-logs
+if (($uri === '/api/attendance/shift-logs' || $uri === '/attendance/shift-logs') && $method === 'GET') {
+    $empId = trim($_GET['employeeId'] ?? '');
+    $zoneFilter = trim($_GET['zone'] ?? '');
+    $startDate = trim($_GET['startDate'] ?? date('Y-m-d', strtotime('-30 days')));
+    $endDate = trim($_GET['endDate'] ?? date('Y-m-d'));
+
+    try {
+        $sql = "SELECT d.log_id AS logId, d.station_id AS stationId, COALESCE(s.station_name, d.station_id) AS stationName, COALESCE(s.zone, 'North') AS zone, COALESCE(s.is_present, 0) AS stationIsPresent, COALESCE(s.employee_id, '') AS stationEmpId, d.employee_id AS employeeId, d.employee_name AS employeeName, d.entry_type AS entryType, d.vehicle_or_driver AS summary, d.timestamp AS rawTimestamp, DATE(d.created_at) AS shiftDate, d.created_at AS createdAt FROM duty_logs d LEFT JOIN stations s ON d.station_id = s.station_id WHERE d.entry_type IN ('SHIFT_CHECKIN', 'SHIFT_CHECKOUT', 'AUTO_CHECKOUT_12H', 'AUTO_GEOFENCE_1KM') AND DATE(d.created_at) BETWEEN ? AND ?";
+        $params = [$startDate, $endDate];
+        if (!empty($empId)) {
+            $sql .= " AND d.employee_id = ?";
+            $params[] = $empId;
+        }
+        if (!empty($zoneFilter) && strtoupper($zoneFilter) !== 'ALL') {
+            $zones = parseHubList($zoneFilter);
+            if (!empty($zones)) {
+                $placeholders = implode(',', array_fill(0, count($zones), '?'));
+                $sql .= " AND COALESCE(s.zone, 'North') IN ($placeholders)";
+                foreach ($zones as $zItem) {
+                    $params[] = $zItem;
+                }
+            }
+        }
+        $sql .= " ORDER BY d.created_at ASC, d.id ASC";
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll();
+
+        $grouped = [];
+        foreach ($rows as $r) {
+            $key = $r['shiftDate'] . '|' . $r['employeeId'];
+            if (!isset($grouped[$key])) {
+                $grouped[$key] = [
+                    'shiftDate' => $r['shiftDate'],
+                    'employeeId' => $r['employeeId'],
+                    'employeeName' => $r['employeeName'],
+                    'stationId' => $r['stationId'],
+                    'stationName' => $r['stationName'],
+                    'zone' => $r['zone'],
+                    'plannedShift' => '12:00 PM – 10:00 PM IST',
+                    'checkInIso' => null,
+                    'checkInPretty' => null,
+                    'checkOutIso' => null,
+                    'checkOutPretty' => null,
+                    'checkOutType' => null,
+                    'lateMinutes' => 0,
+                    'isLate' => false,
+                    'earlyOutMinutes' => 0,
+                    'isEarlyOut' => false,
+                    'durationMinutes' => 0,
+                    'status' => 'ON_DUTY',
+                ];
+            }
+            $tsStr = !empty($r['rawTimestamp']) ? $r['rawTimestamp'] : $r['createdAt'];
+            $ts = strtotime($tsStr);
+            if ($ts === false) {
+                $ts = strtotime($r['createdAt']);
+            }
+            $prettyTime = date('h:i A', $ts) . ' IST';
+
+            if ($r['entryType'] === 'SHIFT_CHECKIN') {
+                if ($grouped[$key]['checkInIso'] === null) {
+                    $grouped[$key]['checkInIso'] = date('c', $ts);
+                    $grouped[$key]['checkInPretty'] = $prettyTime;
+                    $plannedStart = strtotime($r['shiftDate'] . ' 12:00:00');
+                    if ($ts > $plannedStart) {
+                        $lateMins = (int) round(($ts - $plannedStart) / 60);
+                        $grouped[$key]['lateMinutes'] = $lateMins;
+                        $grouped[$key]['isLate'] = ($lateMins > 15);
+                    }
+                }
+            } else {
+                $grouped[$key]['checkOutIso'] = date('c', $ts);
+                $grouped[$key]['checkOutPretty'] = $prettyTime;
+                $grouped[$key]['checkOutType'] = $r['entryType'];
+                $plannedEnd = strtotime($r['shiftDate'] . ' 22:00:00');
+                if ($ts < $plannedEnd) {
+                    $earlyMins = (int) round(($plannedEnd - $ts) / 60);
+                    $grouped[$key]['earlyOutMinutes'] = $earlyMins;
+                    $grouped[$key]['isEarlyOut'] = ($earlyMins > 0);
+                }
+                if ($r['entryType'] === 'AUTO_CHECKOUT_12H') {
+                    $grouped[$key]['status'] = 'MISSED_CHECKOUT';
+                } elseif ($r['entryType'] === 'AUTO_GEOFENCE_1KM') {
+                    $grouped[$key]['status'] = 'AUTO_GEOFENCE';
+                } else {
+                    $grouped[$key]['status'] = 'COMPLETED';
+                }
+            }
+        }
+
+        $shifts = [];
+        foreach ($grouped as $item) {
+            if ($item['checkInIso'] !== null) {
+                $inTs = strtotime($item['checkInIso']);
+                $outTs = $item['checkOutIso'] !== null ? strtotime($item['checkOutIso']) : time();
+                if ($outTs >= $inTs) {
+                    $item['durationMinutes'] = (int) round(($outTs - $inTs) / 60);
+                }
+            }
+            if ($item['checkOutIso'] === null && $item['shiftDate'] < date('Y-m-d')) {
+                $item['status'] = 'MISSED_CHECKOUT';
+            }
+            $shifts[] = $item;
+        }
+        usort($shifts, function ($a, $b) {
+            return strcmp($b['shiftDate'] . ($b['checkInIso'] ?? ''), $a['shiftDate'] . ($a['checkInIso'] ?? ''));
+        });
+
+        echo json_encode(['success' => true, 'shifts' => array_values($shifts)]);
     } catch (PDOException $e) {
         http_response_code(500);
         echo json_encode(['error' => $e->getMessage()]);
@@ -1669,6 +1829,133 @@ if ((strpos($uri, '/api/leave/list') === 0 || strpos($uri, '/leave/list') === 0)
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
         echo json_encode(['success' => true, 'leaves' => $stmt->fetchAll()]);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit();
+}
+
+// GET /api/leaves/monthly-summary
+if (($uri === '/api/leaves/monthly-summary' || $uri === '/leaves/monthly-summary') && $method === 'GET') {
+    $month = trim($_GET['month'] ?? date('Y-m'));
+    if (!preg_match('/^\d{4}-\d{2}$/', $month)) {
+        $month = date('Y-m');
+    }
+    $empId = trim($_GET['employeeId'] ?? '');
+    $zoneFilter = trim($_GET['zone'] ?? '');
+    $monthlyQuota = max(1, (int) ($_GET['quota'] ?? 2));
+
+    $monthStart = $month . '-01';
+    $monthEnd = date('Y-m-t', strtotime($monthStart));
+    $daysInMonth = (int) date('t', strtotime($monthStart));
+
+    try {
+        $empSql = "SELECT e.employee_id AS employeeId, e.full_name AS fullName, e.role, COALESCE(e.assigned_zone, 'North') AS zone, COALESCE(s.station_name, '') AS stationName FROM employees e LEFT JOIN stations s ON e.employee_id = s.employee_id WHERE e.employee_id != 'ADMIN-01'";
+        $empParams = [];
+        if (!empty($empId)) {
+            $empSql .= " AND e.employee_id = ?";
+            $empParams[] = $empId;
+        }
+        if (!empty($zoneFilter) && strtoupper($zoneFilter) !== 'ALL') {
+            $zones = parseHubList($zoneFilter);
+            if (!empty($zones)) {
+                $placeholders = implode(',', array_fill(0, count($zones), '?'));
+                $empSql .= " AND COALESCE(e.assigned_zone, 'North') IN ($placeholders)";
+                foreach ($zones as $zItem) {
+                    $empParams[] = $zItem;
+                }
+            }
+        }
+        $empSql .= " ORDER BY e.full_name ASC";
+        $eStmt = $pdo->prepare($empSql);
+        $eStmt->execute($empParams);
+        $empRows = $eStmt->fetchAll();
+
+        $lStmt = $pdo->prepare("SELECT employee_id, leave_type, start_date, end_date, status FROM leave_requests WHERE NOT (end_date < ? OR start_date > ?)");
+        $lStmt->execute([$monthStart, $monthEnd]);
+        $leaveRows = $lStmt->fetchAll();
+
+        $pStmt = $pdo->prepare("SELECT DISTINCT employee_id, DATE(created_at) AS shift_date FROM duty_logs WHERE entry_type = 'SHIFT_CHECKIN' AND DATE(created_at) BETWEEN ? AND ?");
+        $pStmt->execute([$monthStart, $monthEnd]);
+        $presentMap = [];
+        foreach ($pStmt->fetchAll() as $pr) {
+            $presentMap[$pr['employee_id']][$pr['shift_date']] = true;
+        }
+
+        $summary = [];
+        foreach ($empRows as $emp) {
+            $eId = $emp['employeeId'];
+            $calendar = [];
+            $approvedDays = 0;
+            $pendingDays = 0;
+            $casualDays = 0;
+            $sickDays = 0;
+            $emergencyDays = 0;
+            $earnedDays = 0;
+
+            if (isset($presentMap[$eId])) {
+                foreach (array_keys($presentMap[$eId]) as $pDate) {
+                    $calendar[$pDate] = 'PRESENT';
+                }
+            }
+
+            foreach ($leaveRows as $lr) {
+                if ($lr['employee_id'] !== $eId) continue;
+                $st = strtoupper($lr['status']);
+                if ($st !== 'APPROVED' && $st !== 'PENDING') continue;
+
+                $curTs = max(strtotime($monthStart), strtotime($lr['start_date']));
+                $endTs = min(strtotime($monthEnd), strtotime($lr['end_date']));
+                while ($curTs <= $endTs) {
+                    $dStr = date('Y-m-d', $curTs);
+                    if ($st === 'APPROVED') {
+                        $calendar[$dStr] = 'APPROVED_LEAVE';
+                        $approvedDays++;
+                        $lType = strtolower($lr['leave_type']);
+                        if (strpos($lType, 'casual') !== false) $casualDays++;
+                        elseif (strpos($lType, 'sick') !== false) $sickDays++;
+                        elseif (strpos($lType, 'emergency') !== false) $emergencyDays++;
+                        else $earnedDays++;
+                    } elseif (!isset($calendar[$dStr])) {
+                        $calendar[$dStr] = 'PENDING_LEAVE';
+                        $pendingDays++;
+                    }
+                    $curTs = strtotime('+1 day', $curTs);
+                }
+            }
+
+            $presentDays = isset($presentMap[$eId]) ? count($presentMap[$eId]) : 0;
+            $remaining = max(0, $monthlyQuota - $approvedDays);
+            $excessLop = max(0, $approvedDays - $monthlyQuota);
+
+            $summary[] = [
+                'employeeId' => $eId,
+                'fullName' => $emp['fullName'],
+                'role' => $emp['role'],
+                'zone' => $emp['zone'],
+                'stationName' => $emp['stationName'],
+                'presentDays' => $presentDays,
+                'approvedLeaveDays' => $approvedDays,
+                'pendingLeaveDays' => $pendingDays,
+                'casualDays' => $casualDays,
+                'sickDays' => $sickDays,
+                'emergencyDays' => $emergencyDays,
+                'earnedDays' => $earnedDays,
+                'monthlyQuota' => $monthlyQuota,
+                'remainingBalance' => $remaining,
+                'excessLopDays' => $excessLop,
+                'dailyCalendar' => $calendar,
+            ];
+        }
+
+        echo json_encode([
+            'success' => true,
+            'month' => $month,
+            'daysInMonth' => $daysInMonth,
+            'monthlyQuota' => $monthlyQuota,
+            'employees' => $summary,
+        ]);
     } catch (PDOException $e) {
         http_response_code(500);
         echo json_encode(['error' => $e->getMessage()]);

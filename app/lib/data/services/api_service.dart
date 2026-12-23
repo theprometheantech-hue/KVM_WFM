@@ -561,6 +561,7 @@ class ApiService {
     required String fullName,
     required String role,
     required String zone,
+    String stationName = '',
   }) async {
     try {
       final response = await http.post(
@@ -571,6 +572,7 @@ class ApiService {
           'fullName': fullName,
           'role': role,
           'zone': zone,
+          if (stationName.isNotEmpty) 'stationName': stationName,
         }),
       ).timeout(const Duration(seconds: 10));
       return response.statusCode == 200 || response.statusCode == 201;
@@ -579,13 +581,75 @@ class ApiService {
     }
   }
 
-  static Future<List<Map<String, dynamic>>?> fetchLoginLogs() async {
+  static Future<List<Map<String, dynamic>>?> fetchLoginLogs({
+    String? role,
+    String? zone,
+    String? date,
+  }) async {
     try {
-      final response = await http.get(Uri.parse('$baseUrl/attendance/login-logs')).timeout(const Duration(seconds: 10));
+      final query = <String, String>{};
+      if (role != null && role.isNotEmpty) query['role'] = role;
+      if (zone != null && zone.isNotEmpty && zone.toUpperCase() != 'ALL') query['zone'] = zone;
+      if (date != null && date.isNotEmpty) query['date'] = date;
+      final uri = Uri.parse('$baseUrl/attendance/login-logs').replace(queryParameters: query.isEmpty ? null : query);
+      final response = await http.get(uri).timeout(const Duration(seconds: 10));
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         if (data['success'] == true && data['logs'] != null) {
           return List<Map<String, dynamic>>.from(data['logs']);
+        }
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>?> fetchShiftLogs({
+    String? employeeId,
+    String? zone,
+    String? startDate,
+    String? endDate,
+  }) async {
+    try {
+      final query = <String, String>{};
+      if (employeeId != null && employeeId.isNotEmpty) query['employeeId'] = employeeId;
+      if (zone != null && zone.isNotEmpty && zone.toUpperCase() != 'ALL') query['zone'] = zone;
+      if (startDate != null && startDate.isNotEmpty) query['startDate'] = startDate;
+      if (endDate != null && endDate.isNotEmpty) query['endDate'] = endDate;
+      final uri = Uri.parse('$baseUrl/attendance/shift-logs').replace(queryParameters: query.isEmpty ? null : query);
+      final response = await http.get(uri).timeout(const Duration(seconds: 12));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data['success'] == true && data['shifts'] != null) {
+          return List<Map<String, dynamic>>.from(data['shifts']);
+        }
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<Map<String, dynamic>?> fetchMonthlyLeaveSummary({
+    required String month,
+    String? employeeId,
+    String? zone,
+    int quota = 2,
+  }) async {
+    try {
+      final query = <String, String>{
+        'month': month,
+        'quota': quota.toString(),
+      };
+      if (employeeId != null && employeeId.isNotEmpty) query['employeeId'] = employeeId;
+      if (zone != null && zone.isNotEmpty && zone.toUpperCase() != 'ALL') query['zone'] = zone;
+      final uri = Uri.parse('$baseUrl/leaves/monthly-summary').replace(queryParameters: query);
+      final response = await http.get(uri).timeout(const Duration(seconds: 12));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data['success'] == true) {
+          return Map<String, dynamic>.from(data);
         }
       }
       return null;

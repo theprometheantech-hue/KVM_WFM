@@ -74,9 +74,9 @@ class _ActivityCenterModalState extends State<_ActivityCenterModal> {
       minChildSize: 0.5,
       maxChildSize: 0.96,
       builder: (_, scrollCtrl) => Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
         ),
         child: Column(
           children: [
@@ -88,8 +88,8 @@ class _ActivityCenterModalState extends State<_ActivityCenterModal> {
                 children: [
                   Container(
                     padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(color: Colors.indigo.shade50, borderRadius: BorderRadius.circular(10)),
-                    child: Icon(Icons.notifications_active_rounded, color: Colors.indigo.shade700),
+                    decoration: BoxDecoration(color: context.softTint(Colors.indigo), borderRadius: BorderRadius.circular(10)),
+                    child: Icon(Icons.notifications_active_rounded, color: context.isDark ? const Color(0xFFA5B4FC) : Colors.indigo.shade700),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -151,16 +151,16 @@ class _ActivityCenterModalState extends State<_ActivityCenterModal> {
                         return Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: n.severity == 'ALERT' ? Colors.red.shade50.withOpacity(0.55) : Colors.grey.shade50,
+                            color: n.severity == 'ALERT' ? context.softTint(AppColors.error, lightAlpha: 0.08, darkAlpha: 0.18) : context.cardBg,
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: accent.withOpacity(0.25)),
+                            border: Border.all(color: accent.withOpacity(0.30)),
                           ),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               CircleAvatar(
                                 radius: 16,
-                                backgroundColor: accent.withOpacity(0.12),
+                                backgroundColor: accent.withOpacity(0.14),
                                 child: Icon(_categoryIcon(n.category), size: 17, color: accent),
                               ),
                               const SizedBox(width: 10),
@@ -171,12 +171,12 @@ class _ActivityCenterModalState extends State<_ActivityCenterModal> {
                                     Row(
                                       children: [
                                         Expanded(
-                                          child: Text(n.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                          child: Text(n.title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: context.primaryText)),
                                         ),
                                         Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                           decoration: BoxDecoration(
-                                            color: isSup ? Colors.purple.shade50 : Colors.teal.shade50,
+                                            color: context.softTint(isSup ? Colors.purple : Colors.teal),
                                             borderRadius: BorderRadius.circular(6),
                                           ),
                                           child: Text(
@@ -184,14 +184,14 @@ class _ActivityCenterModalState extends State<_ActivityCenterModal> {
                                             style: TextStyle(
                                               fontSize: 9,
                                               fontWeight: FontWeight.bold,
-                                              color: isSup ? Colors.purple.shade800 : Colors.teal.shade800,
+                                              color: isSup ? (context.isDark ? const Color(0xFFD8B4FE) : Colors.purple.shade800) : (context.isDark ? Colors.tealAccent.shade200 : Colors.teal.shade800),
                                             ),
                                           ),
                                         ),
                                       ],
                                     ),
                                     const SizedBox(height: 3),
-                                    Text(n.message, style: const TextStyle(fontSize: 12, color: AppColors.textPrimary)),
+                                    Text(n.message, style: TextStyle(fontSize: 12, color: context.primaryText)),
                                     const SizedBox(height: 4),
                                     Wrap(
                                       spacing: 8,
@@ -247,9 +247,10 @@ class _ActivityCenterModalState extends State<_ActivityCenterModal> {
     return Padding(
       padding: const EdgeInsets.only(right: 6),
       child: ChoiceChip(
-        label: Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: selected ? Colors.white : AppColors.textPrimary)),
+        label: Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: selected ? Colors.white : context.primaryText)),
         selected: selected,
-        selectedColor: AppColors.primary,
+        selectedColor: context.brandAccent,
+        backgroundColor: context.surfaceVariantBg,
         onSelected: (_) => setState(() => _filter = key),
       ),
     );
@@ -341,9 +342,9 @@ class _ComplaintsBoardModalState extends State<_ComplaintsBoardModal> {
       minChildSize: 0.5,
       maxChildSize: 0.96,
       builder: (_, scrollCtrl) => Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
         ),
         child: Column(
           children: [
@@ -355,7 +356,7 @@ class _ComplaintsBoardModalState extends State<_ComplaintsBoardModal> {
                 children: [
                   Container(
                     padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(color: Colors.deepOrange.shade50, borderRadius: BorderRadius.circular(10)),
+                    decoration: BoxDecoration(color: context.softTint(Colors.deepOrange), borderRadius: BorderRadius.circular(10)),
                     child: Icon(Icons.support_agent_rounded, color: Colors.deepOrange.shade700),
                   ),
                   const SizedBox(width: 10),

@@ -1150,6 +1150,7 @@ class TrackerService extends ChangeNotifier {
       final ampm = nowIst.hour >= 12 ? 'PM' : 'AM';
       final prettyIst = '${hh.toString().padLeft(2, '0')}:${nowIst.minute.toString().padLeft(2, '0')} $ampm IST';
       final isAuto12h = statusOverride == 'AUTO_CHECKOUT_12H';
+      final isAutoGeo = statusOverride == 'AUTO_GEOFENCE_1KM';
 
       stations[idx] = current.copyWith(
         isPresent: isPresent,
@@ -1159,7 +1160,11 @@ class TrackerService extends ChangeNotifier {
         checkinLatitude: latitude,
         checkinLongitude: longitude,
         checkinAddress: address,
-        lastUpdatedTime: isPresent ? 'Checked In • $prettyIst' : (isAuto12h ? 'Auto Check-Out (12h)' : 'Checked Out • $prettyIst'),
+        lastUpdatedTime: isPresent
+            ? 'Checked In • $prettyIst'
+            : (isAuto12h
+                ? 'Auto Check-Out (12h)'
+                : (isAutoGeo ? 'Auto Shift End (>1 km) • $prettyIst' : 'Checked Out • $prettyIst')),
       );
       notifyListeners();
 

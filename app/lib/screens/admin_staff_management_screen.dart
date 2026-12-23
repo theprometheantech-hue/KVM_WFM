@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/theme_service.dart';
 import '../../core/localization/language_service.dart';
 import '../../core/utils/app_helpers.dart';
 import '../../data/models/onboarding_model.dart';
@@ -10,7 +11,7 @@ import 'credentials_success_dialog.dart';
 import 'add_employee_sheet.dart';
 import 'manage_hubs_sheet.dart';
 import 'edit_staff_sheet.dart';
-import 'manage_hubs_sheet.dart';
+import 'shift_attendance_screen.dart';
 
 class AdminStaffManagementScreen extends StatefulWidget {
   const AdminStaffManagementScreen({super.key});
@@ -247,6 +248,12 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
           const Center(
             child: Padding(
               padding: EdgeInsets.only(top: 10, bottom: 10, right: 4),
+              child: ThemeToggleButton(isCompact: true),
+            ),
+          ),
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.only(top: 10, bottom: 10, right: 4),
               child: LanguageToggleButton(isCompact: true),
             ),
           ),
@@ -271,15 +278,15 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
           // Banner
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            color: Colors.blue.shade50,
+            color: context.softTint(AppColors.info, lightAlpha: 0.08, darkAlpha: 0.16),
             child: Row(
               children: [
-                const Icon(Icons.admin_panel_settings, color: AppColors.primary),
+                Icon(Icons.admin_panel_settings, color: context.brandAccent),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     'Admin Direct Provisioning: Add employees, assign working stations, generate login credentials, or add new station locations to the fleet.',
-                    style: TextStyle(fontSize: 13, color: Colors.blue.shade900),
+                    style: TextStyle(fontSize: 13, color: context.primaryText),
                   ),
                 ),
               ],
@@ -297,7 +304,7 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                     hintText: 'Search name, ID, mobile, or station...',
                     prefixIcon: const Icon(Icons.search, size: 20),
                     filled: true,
-                    fillColor: Colors.white,
+                    fillColor: context.surfaceVariantBg,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                     contentPadding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
                     isDense: true,
@@ -309,9 +316,9 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      foregroundColor: Colors.green.shade800,
-                      backgroundColor: Colors.green.shade50.withOpacity(0.4),
-                      side: BorderSide(color: Colors.green.shade600, width: 1.2),
+                      foregroundColor: context.isDark ? AppColors.darkSuccess : Colors.green.shade800,
+                      backgroundColor: context.softTint(AppColors.success, lightAlpha: 0.08, darkAlpha: 0.16),
+                      side: BorderSide(color: (context.isDark ? AppColors.darkSuccess : Colors.green.shade600).withOpacity(0.75), width: 1.2),
                       minimumSize: const Size(0, 40),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                       padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -330,9 +337,9 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      foregroundColor: Colors.indigo.shade800,
-                      backgroundColor: Colors.indigo.shade50.withOpacity(0.4),
-                      side: BorderSide(color: Colors.indigo.shade400, width: 1.2),
+                      foregroundColor: context.isDark ? const Color(0xFFA5B4FC) : Colors.indigo.shade800,
+                      backgroundColor: context.softTint(Colors.indigo, lightAlpha: 0.08, darkAlpha: 0.18),
+                      side: BorderSide(color: (context.isDark ? const Color(0xFF818CF8) : Colors.indigo.shade400).withOpacity(0.7), width: 1.2),
                       minimumSize: const Size(0, 40),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                       padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -526,16 +533,16 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                                 width: double.infinity,
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                 decoration: BoxDecoration(
-                                  color: isSup || isMgr ? Colors.indigo.shade50 : Colors.blue.shade50,
+                                  color: context.softTint(isSup || isMgr ? Colors.indigo : AppColors.info, lightAlpha: 0.08, darkAlpha: 0.16),
                                   borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: isSup || isMgr ? Colors.indigo.shade200 : Colors.blue.shade200),
+                                  border: Border.all(color: (isSup || isMgr ? Colors.indigo : AppColors.info).withOpacity(0.35)),
                                 ),
                                 child: Row(
                                   children: [
                                     Icon(
                                       isSup || isMgr ? Icons.hub_outlined : Icons.location_on,
                                       size: 14,
-                                      color: isSup || isMgr ? Colors.indigo.shade700 : AppColors.primary,
+                                      color: isSup || isMgr ? (context.isDark ? const Color(0xFFA5B4FC) : Colors.indigo.shade700) : context.brandAccent,
                                     ),
                                     const SizedBox(width: 6),
                                     Expanded(
@@ -548,7 +555,7 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                                         style: TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.bold,
-                                          color: isSup || isMgr ? Colors.indigo.shade800 : AppColors.primary,
+                                          color: isSup || isMgr ? (context.isDark ? const Color(0xFFE0E7FF) : Colors.indigo.shade800) : context.brandAccent,
                                         ),
                                         overflow: TextOverflow.ellipsis,
                                       ),
@@ -568,13 +575,13 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                                       const Text('Login Password: ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                                       SelectableText(
                                         emp.password,
-                                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.blueAccent),
+                                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: context.brandAccent),
                                       ),
                                       if (emp.isTemporaryPassword)
                                         Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                          decoration: BoxDecoration(color: Colors.amber.shade100, borderRadius: BorderRadius.circular(4)),
-                                          child: Text('Temp / First Login', style: TextStyle(fontSize: 10, color: Colors.amber.shade900, fontWeight: FontWeight.w600)),
+                                          decoration: BoxDecoration(color: context.softTint(AppColors.warning, lightAlpha: 0.14, darkAlpha: 0.22), borderRadius: BorderRadius.circular(4)),
+                                          child: Text('Temp / First Login', style: TextStyle(fontSize: 10, color: context.isDark ? AppColors.darkWarning : Colors.amber.shade900, fontWeight: FontWeight.w600)),
                                         ),
                                     ],
                                   ),
@@ -587,8 +594,8 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                                       if (!tracker.isSupervisorRestricted)
                                         OutlinedButton.icon(
                                           style: OutlinedButton.styleFrom(
-                                            foregroundColor: Colors.indigo.shade800,
-                                            side: BorderSide(color: Colors.indigo.shade300),
+                                            foregroundColor: context.isDark ? const Color(0xFFA5B4FC) : Colors.indigo.shade800,
+                                            side: BorderSide(color: (context.isDark ? const Color(0xFF818CF8) : Colors.indigo.shade300)),
                                             minimumSize: const Size(0, 34),
                                             padding: const EdgeInsets.symmetric(horizontal: 10),
                                           ),
@@ -599,8 +606,8 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                                       if (!isMgr)
                                         ElevatedButton.icon(
                                           style: ElevatedButton.styleFrom(
-                                            backgroundColor: Colors.grey.shade100,
-                                            foregroundColor: Colors.black87,
+                                            backgroundColor: context.surfaceVariantBg,
+                                            foregroundColor: context.primaryText,
                                             elevation: 0,
                                             minimumSize: const Size(0, 34),
                                             padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -612,7 +619,26 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                                           ),
                                           onPressed: () => showEditStaffSheet(context, emp, focusAssignmentOnly: true),
                                         ),
-                                      if (!isSup && !isMgr)
+                                      if (!isSup && !isMgr) ...[
+                                        OutlinedButton.icon(
+                                          style: OutlinedButton.styleFrom(
+                                            minimumSize: const Size(0, 34),
+                                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                                          ),
+                                          icon: const Icon(Icons.schedule_rounded, size: 15),
+                                          label: const Text('Shift Timings', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                                          onPressed: () {
+                                            Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (_) => ShiftAttendanceScreen(
+                                                  employeeId: emp.employeeId,
+                                                  employeeName: emp.fullName,
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                        ),
                                         OutlinedButton.icon(
                                           style: OutlinedButton.styleFrom(
                                             minimumSize: const Size(0, 34),
@@ -622,6 +648,7 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                                           label: const Text('Work History', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                                           onPressed: () => _showStaffWorkHistoryModal(emp),
                                         ),
+                                      ],
                                       if (!tracker.isSupervisorRestricted)
                                         IconButton(
                                           tooltip: 'Remove Staff',
@@ -672,7 +699,8 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
               }
             });
           }
-          final currentLogs = logs ?? [];
+          const shiftTypes = {'SHIFT_CHECKIN', 'SHIFT_CHECKOUT', 'AUTO_CHECKOUT_12H', 'AUTO_GEOFENCE_1KM'};
+          final currentLogs = (logs ?? []).where((l) => !shiftTypes.contains('${l['entryType']}')).toList();
           final totalBottles = currentLogs.fold<int>(0, (sum, l) => sum + (int.tryParse('${l['bottleCount'] ?? 0}') ?? 0));
           final totalCrates = currentLogs.fold<int>(0, (sum, l) => sum + (int.tryParse('${l['crateCount'] ?? 0}') ?? 0));
           final totalCash = currentLogs.fold<double>(0, (sum, l) {
@@ -831,7 +859,7 @@ class _AdminStaffManagementScreenState extends State<AdminStaffManagementScreen>
                                         const SizedBox(height: 4),
                                         Text('Station: ${l['machineCode'] ?? ''} • Bottles: ${l['bottleCount'] ?? 0} • Crates: ${l['crateCount'] ?? 0}', style: const TextStyle(fontSize: 12)),
                                         if ((l['vendorName'] ?? '').toString().isNotEmpty)
-                                          Text('${l['vendorName']}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.black87)),
+                                          Text('${l['vendorName']}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: context.primaryText)),
                                         if ((l['details'] ?? '').toString().isNotEmpty)
                                           Text('${l['details']}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
                                       ],

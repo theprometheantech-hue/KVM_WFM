@@ -37,9 +37,9 @@ Future<void> showEditStaffSheet(
         final hubOptions = tracker.hubNames;
         final stationOptions = tracker.stations;
         return Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surface,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
           ),
           padding: EdgeInsets.only(
             bottom: MediaQuery.of(modalCtx).viewInsets.bottom + 16,
@@ -207,13 +207,13 @@ Future<void> showEditStaffSheet(
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: Colors.indigo.shade50,
+                            color: context.softTint(Colors.indigo, lightAlpha: 0.08, darkAlpha: 0.18),
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: Colors.indigo.shade200),
+                            border: Border.all(color: Colors.indigo.withOpacity(0.35)),
                           ),
-                          child: const Text(
+                          child: Text(
                             'Manager role automatically oversees ALL Hubs, Supervisors, Stations & Leave approvals.',
-                            style: TextStyle(fontSize: 12, color: Colors.indigo, fontWeight: FontWeight.w600),
+                            style: TextStyle(fontSize: 12, color: context.isDark ? const Color(0xFFE0E7FF) : Colors.indigo, fontWeight: FontWeight.w600),
                           ),
                         ),
                       ] else ...[

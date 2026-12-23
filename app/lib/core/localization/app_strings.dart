@@ -34,16 +34,56 @@ class AppStrings {
       'ta': 'மீண்டும் வருக',
     },
     'login_subtitle': {
-      'en': 'KVM Smart Reverse Vending Fleet Management',
-      'ta': 'கேவிஎம் ஸ்மார்ட் பாட்டில் மெஷின் மேலாண்மை',
+      'en': 'Employee & Supervisor Portal',
+      'ta': 'பணியாளர் & மேற்பார்வையாளர் உள்நுழைவு',
+    },
+    'admin_portal_subtitle': {
+      'en': 'Administrator Command Portal',
+      'ta': 'நிர்வாகி கட்டுப்பாட்டு உள்நுழைவு',
+    },
+    'employee_login_title': {
+      'en': 'Employee Login',
+      'ta': 'பணியாளர் உள்நுழைவு',
+    },
+    'employee_login_desc': {
+      'en': 'Employee ID, Supervisor ID, Mobile, or Email',
+      'ta': 'பணியாளர் / மேற்பார்வையாளர் ஐடி, மொபைல் / மின்னஞ்சல்',
     },
     'employee_id': {
-      'en': 'Employee ID / Login ID',
-      'ta': 'பணியாளர் ஐடி / உள்நுழைவு எண்',
+      'en': 'Employee / Supervisor ID / Mobile',
+      'ta': 'பணியாளர் / மேற்பார்வையாளர் ஐடி',
     },
     'employee_id_hint': {
-      'en': 'e.g. EMP-101 or ADMIN-01',
-      'ta': 'உதா. EMP-101 அல்லது ADMIN-01',
+      'en': 'e.g. EMP-101 or SUP-01',
+      'ta': 'உதா. EMP-101 அல்லது SUP-01',
+    },
+    'admin_login_title': {
+      'en': 'Admin Login',
+      'ta': 'நிர்வாகி உள்நுழைவு',
+    },
+    'admin_login_desc': {
+      'en': 'Administrator ID or Email & Password',
+      'ta': 'நிர்வாகி ஐடி / மின்னஞ்சல் & கடவுச்சொல்',
+    },
+    'admin_id_label': {
+      'en': 'Admin ID / Email',
+      'ta': 'நிர்வாகி ஐடி / மின்னஞ்சல்',
+    },
+    'admin_id_hint': {
+      'en': 'e.g. ADMIN-01 or admin@kvm.com',
+      'ta': 'உதா. ADMIN-01 அல்லது admin@kvm.com',
+    },
+    'sign_in_as_admin': {
+      'en': 'Sign In as Admin',
+      'ta': 'நிர்வாகியாக உள்நுழைக',
+    },
+    'go_to_admin_login': {
+      'en': 'Administrator? Go to Admin Login',
+      'ta': 'நிர்வாகியா? நிர்வாகி உள்நுழைவுக்குச் செல்லவும்',
+    },
+    'back_to_employee_login': {
+      'en': 'Back to Employee Login',
+      'ta': 'பணியாளர் உள்நுழைவுக்குத் திரும்பு',
     },
     'password': {
       'en': 'Password',

@@ -45,18 +45,18 @@ class CredentialsSuccessDialog extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    Text(
                       'Employee Created & Assigned!',
-                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Colors.black87),
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: context.primaryText),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       emp.fullName,
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.primary),
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: context.brandAccent),
                     ),
                     Text(
                       'Station: ${emp.assignedStationName ?? 'Unassigned'}',
-                      style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                      style: TextStyle(fontSize: 12.5, color: context.secondaryText),
                     ),
                   ],
                 ),
@@ -65,17 +65,17 @@ class CredentialsSuccessDialog extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 20),
-        const Text(
+        Text(
           'Login Credentials',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.black87),
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: context.primaryText),
         ),
         const SizedBox(height: 8),
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: Colors.blue.shade50,
+            color: context.softTint(AppColors.info, lightAlpha: 0.08, darkAlpha: 0.16),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.blue.shade200),
+            border: Border.all(color: context.brandAccent.withOpacity(0.35)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -91,7 +91,7 @@ class CredentialsSuccessDialog extends StatelessWidget {
                 height: 40,
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    backgroundColor: Colors.white,
+                    backgroundColor: context.cardBg,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                   icon: const Icon(Icons.copy, size: 16),
@@ -202,9 +202,9 @@ class CredentialsSuccessDialog extends StatelessWidget {
     }
 
     return Dialog.fullscreen(
-      backgroundColor: Colors.white,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       child: Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         appBar: AppBar(
           title: const Text('Credentials Ready', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
           leading: IconButton(

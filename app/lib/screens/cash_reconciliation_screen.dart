@@ -63,7 +63,7 @@ class _CashReconciliationScreenState extends State<CashReconciliationScreen> {
                   children: [
                     Container(
                       padding: const EdgeInsets.all(14),
-                      color: Colors.blue.shade50,
+                      color: context.softTint(AppColors.info, lightAlpha: 0.08, darkAlpha: 0.16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -74,7 +74,7 @@ class _CashReconciliationScreenState extends State<CashReconciliationScreen> {
                                   'Vending Machine Total',
                                   '$totalMachineBottles btls',
                                   Icons.recycling,
-                                  AppColors.primary,
+                                  context.brandAccent,
                                 ),
                               ),
                               const SizedBox(width: 10),
@@ -171,7 +171,7 @@ class _CashReconciliationScreenState extends State<CashReconciliationScreen> {
                   children: [
                     Container(
                       padding: const EdgeInsets.all(14),
-                      color: Colors.blue.shade50,
+                      color: context.softTint(AppColors.info, lightAlpha: 0.08, darkAlpha: 0.16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -182,7 +182,7 @@ class _CashReconciliationScreenState extends State<CashReconciliationScreen> {
                                   'Total Cash Paid Out',
                                   '₹${totalCashGiven.toStringAsFixed(0)}',
                                   Icons.payments_outlined,
-                                  Colors.blue.shade900,
+                                  context.brandAccent,
                                 ),
                               ),
                               const SizedBox(width: 10),
@@ -191,7 +191,7 @@ class _CashReconciliationScreenState extends State<CashReconciliationScreen> {
                                   'Manual Cash Bottles',
                                   '$totalManualBottles btls',
                                   Icons.recycling,
-                                  Colors.green.shade800,
+                                  context.isDark ? AppColors.darkSuccess : Colors.green.shade800,
                                 ),
                               ),
                             ],
@@ -204,14 +204,14 @@ class _CashReconciliationScreenState extends State<CashReconciliationScreen> {
                               _pillStatus(
                                 Icons.check_circle,
                                 '$reimbursedCount Settled (UPI Received)',
-                                Colors.green.shade100,
-                                Colors.green.shade900,
+                                context.softTint(AppColors.success, lightAlpha: 0.14, darkAlpha: 0.22),
+                                context.isDark ? AppColors.darkSuccess : Colors.green.shade900,
                               ),
                               _pillStatus(
                                 Icons.hourglass_bottom,
                                 '$pendingCount Pending (₹${pendingAmount.toStringAsFixed(0)} Owed to Staff)',
-                                Colors.amber.shade100,
-                                Colors.amber.shade900,
+                                context.softTint(AppColors.warning, lightAlpha: 0.14, darkAlpha: 0.22),
+                                context.isDark ? AppColors.darkWarning : Colors.amber.shade900,
                               ),
                             ],
                           ),
@@ -363,9 +363,9 @@ class _CashReconciliationScreenState extends State<CashReconciliationScreen> {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.cardBg,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.blue.shade100),
+        border: Border.all(color: context.borderColor),
       ),
       child: Row(
         children: [

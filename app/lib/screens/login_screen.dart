@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../core/theme/app_colors.dart';
+import '../core/theme/theme_service.dart';
 import '../core/localization/language_service.dart';
+import '../core/widgets/cinematic_ui.dart';
 import '../data/services/tracker_service.dart';
 import '../data/services/api_service.dart';
 import 'employee_duty_screen.dart';
@@ -9,15 +11,34 @@ import 'change_password_screen.dart';
 import 'forgot_password_screen.dart';
 
 class SimpleLoginScreen extends StatefulWidget {
-  const SimpleLoginScreen({super.key});
+  final bool isAdminPortal;
+  final bool autoRedirectSavedAdmin;
+
+  const SimpleLoginScreen({
+    super.key,
+    this.isAdminPortal = false,
+    this.autoRedirectSavedAdmin = true,
+  });
 
   @override
   State<SimpleLoginScreen> createState() => _SimpleLoginScreenState();
 }
 
+/// Separate dedicated login screen for System Administrators.
+class AdminLoginScreen extends StatelessWidget {
+  const AdminLoginScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const SimpleLoginScreen(
+      isAdminPortal: true,
+      autoRedirectSavedAdmin: false,
+    );
+  }
+}
+
 class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
   final tracker = TrackerService();
-  String _selectedRole = 'employee'; // 'employee' or 'admin'
   bool _rememberMe = false;
   bool _obscurePassword = true;
 
@@ -35,18 +56,41 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
   Future<void> _loadRememberedCredentials() async {
     final creds = await tracker.getRememberedCredentials();
     if (!mounted) return;
+
+    final remember = creds['rememberMe'] == true;
+    final savedRoleIsAdmin = creds['loginRole']?.toString() == 'admin';
+
+    // If Remember Me was saved under the Admin portal and we opened default landing,
+    // navigate straight to the separate AdminLoginScreen.
+    if (remember && savedRoleIsAdmin && !widget.isAdminPortal && widget.autoRedirectSavedAdmin) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        Navigator.push(
+          context,
+          FadeSlidePageRoute(builder: (_) => const AdminLoginScreen()),
+        );
+      });
+      return;
+    }
+
     setState(() {
-      final remember = creds['rememberMe'] == true;
-      _rememberMe = remember;
-      if (remember) {
-        _selectedRole = creds['loginRole']?.toString() == 'admin' ? 'admin' : 'employee';
+      if (remember && savedRoleIsAdmin == widget.isAdminPortal) {
+        _rememberMe = true;
         _loginIdCtrl.text = creds['loginId']?.toString() ?? '';
         _passwordCtrl.text = creds['password']?.toString() ?? '';
       } else {
+        _rememberMe = false;
         _loginIdCtrl.clear();
         _passwordCtrl.clear();
       }
     });
+  }
+
+  void _openAdminLogin() {
+    Navigator.push(
+      context,
+      FadeSlidePageRoute(builder: (_) => const AdminLoginScreen()),
+    );
   }
 
   @override
@@ -67,26 +111,21 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            _selectedRole == 'admin'
-                ? 'Please enter Admin ID/Email and Master Password.'
-                : 'Please enter Employee ID/Mobile/Email and Password.',
+            widget.isAdminPortal
+                ? 'Please enter Admin ID/Email and Password.'
+                : 'Please enter Employee / Supervisor ID, Mobile, or Email and Password.',
           ),
         ),
       );
       return;
     }
 
-    if (_selectedRole == 'admin') {
-      // Secure Admin / Manager / Supervisor Authentication
+    if (widget.isAdminPortal) {
+      // Dedicated Administrator Authentication
       final adminUser = tracker.findEmployeeByLogin(id, pass);
       final isMasterAdmin = (id.toLowerCase() == 'admin@kvm.com' || id.toLowerCase() == 'admin-01' || id.toLowerCase() == 'admin') &&
           pass == 'Password123';
       final isAdminUser = adminUser != null && adminUser.employeeId == 'ADMIN-01';
-      final isLeadershipUser = adminUser != null &&
-          (adminUser.employeeId.toUpperCase().startsWith('SUP-') ||
-           adminUser.employeeId.toUpperCase().startsWith('MGR-') ||
-           adminUser.role == 'supervisor' ||
-           adminUser.role == 'manager');
 
       if (isMasterAdmin || isAdminUser) {
         if (_rememberMe) {
@@ -118,71 +157,45 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
         );
 
         if (!mounted) return;
-        Navigator.pushReplacement(
+        Navigator.pushAndRemoveUntil(
           context,
           MaterialPageRoute(builder: (_) => const SupervisorMonitorScreen()),
+          (_) => false,
         );
-      } else if (isLeadershipUser) {
-        if (adminUser.isTemporaryPassword) {
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (_) => ChangePasswordScreen(employeeId: adminUser.employeeId, isForcedFirstTime: true),
+      } else if (adminUser != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Employees & Supervisors sign in via Employee Login.'),
+            backgroundColor: Colors.amber.shade800,
+            action: SnackBarAction(
+              label: 'Employee Login',
+              textColor: Colors.white,
+              onPressed: () => Navigator.pop(context),
             ),
-          );
-          return;
-        }
-        final isMgr = adminUser.employeeId.toUpperCase().startsWith('MGR-') || adminUser.role == 'manager';
-        final resolvedRole = isMgr ? 'manager' : 'supervisor';
-        final resolvedZone = isMgr ? 'ALL' : adminUser.assignedZone;
-        if (_rememberMe) {
-          await tracker.saveLoginSession(
-            role: 'supervisor',
-            hrmsRole: resolvedRole,
-            hrmsZone: resolvedZone,
-            userId: adminUser.employeeId,
-            userName: adminUser.fullName,
-            rememberId: true,
-            loginIdentifier: id,
-            password: pass,
-            loginTab: 'admin',
-          );
-        } else {
-          await tracker.setRememberMeEnabled(false);
-          tracker.currentRole = 'supervisor';
-          tracker.activeEmployeeName = adminUser.fullName;
-          tracker.activeEmployeeId = adminUser.employeeId;
-        }
-        tracker.currentHrmsRole = resolvedRole;
-        tracker.currentHrmsZone = resolvedZone;
-        ApiService.postLoginTrack(
-          employeeId: adminUser.employeeId,
-          fullName: adminUser.fullName,
-          role: resolvedRole,
-          zone: resolvedZone,
-        );
-        if (!mounted) return;
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => const SupervisorMonitorScreen()),
+          ),
         );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Invalid Admin / Supervisor credentials. Access denied.'),
+            content: Text('Invalid Admin credentials. Access denied.'),
             backgroundColor: AppColors.error,
           ),
         );
       }
     } else {
-      // Secure Employee Authentication
+      // Employee, Supervisor & Manager Authentication
       final emp = tracker.findEmployeeByLogin(id, pass);
       if (emp != null) {
         if (emp.employeeId == 'ADMIN-01') {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('This is an Admin account. Please switch to "Admin / Supervisor" tab to log in.'),
-              backgroundColor: Colors.amber,
+            SnackBar(
+              content: const Text('This is an Admin account. Please use Admin Login.'),
+              backgroundColor: Colors.amber.shade800,
+              action: SnackBarAction(
+                label: 'Open Admin Login',
+                textColor: Colors.white,
+                onPressed: _openAdminLogin,
+              ),
             ),
           );
           return;
@@ -308,6 +321,17 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
         } else {
           tracker.currentHrmsRole = 'employee';
           tracker.currentHrmsZone = emp.assignedZone;
+          final stnMatches = tracker.stations.where((s) => s.stationId == targetStationId);
+          final stnLabel = stnMatches.isNotEmpty
+              ? stnMatches.first.stationName
+              : (emp.assignedStationName ?? '');
+          ApiService.postLoginTrack(
+            employeeId: emp.employeeId,
+            fullName: emp.fullName,
+            role: 'employee',
+            zone: emp.assignedZone,
+            stationName: stnLabel,
+          );
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(builder: (_) => const EmployeeDutyScreen()),
@@ -326,293 +350,343 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isAdmin = _selectedRole == 'admin';
+    final isAdmin = widget.isAdminPortal;
+    final isDark = context.isDark;
+    final accentColor = isAdmin
+        ? (isDark ? const Color(0xFF818CF8) : const Color(0xFF334155))
+        : (isDark ? AppColors.accentCyan : AppColors.primary);
 
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.only(top: 24, bottom: 12),
-                    child: Align(
-                      alignment: Alignment.topRight,
-                      child: LanguageToggleButton(),
-                    ),
-                  ),
-                const SizedBox(height: 12),
-                Center(
-                  child: Container(
-                    width: 72,
-                    height: 72,
-                    decoration: BoxDecoration(
-                      color: isAdmin ? Colors.blueGrey.shade800 : AppColors.primary,
-                      borderRadius: BorderRadius.circular(18),
-                      boxShadow: [
-                        BoxShadow(
-                          color: (isAdmin ? Colors.blueGrey : AppColors.primary).withOpacity(0.3),
-                          blurRadius: 16,
-                          offset: const Offset(0, 8),
+      body: CinematicBackdrop(
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        if (isAdmin)
+                          TextButton.icon(
+                            onPressed: () {
+                              if (Navigator.canPop(context)) {
+                                Navigator.pop(context);
+                              } else {
+                                Navigator.pushReplacement(
+                                  context,
+                                  FadeSlidePageRoute(
+                                    builder: (_) => const SimpleLoginScreen(autoRedirectSavedAdmin: false),
+                                  ),
+                                );
+                              }
+                            },
+                            style: TextButton.styleFrom(
+                              foregroundColor: context.primaryText,
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            ),
+                            icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                            label: Text(
+                              tr('back_to_employee_login'),
+                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                            ),
+                          )
+                        else
+                          const SizedBox.shrink(),
+                        const Row(
+                          children: [
+                            ThemeToggleButton(isCompact: true),
+                            SizedBox(width: 8),
+                            LanguageToggleButton(isCompact: true),
+                          ],
                         ),
                       ],
                     ),
-                    child: Icon(
-                      isAdmin ? Icons.admin_panel_settings : Icons.badge_outlined,
-                      color: Colors.white,
-                      size: 38,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  tr('app_title'),
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.displayLarge?.copyWith(
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                        color: isAdmin ? Colors.blueGrey.shade900 : AppColors.primary,
-                      ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  isAdmin ? 'Administrator & Supervisor Portal' : tr('login_subtitle'),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
-                ),
-                const SizedBox(height: 20),
-
-                Card(
-                  elevation: 2,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(22),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(6),
+                    const SizedBox(height: 16),
+                    CinematicEntrance(
+                      index: 0,
+                      child: Column(
+                        children: [
+                          Center(
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 300),
+                              curve: Curves.easeOutCubic,
+                              width: 78,
+                              height: 78,
                               decoration: BoxDecoration(
-                                color: (isAdmin ? Colors.blueGrey : AppColors.primary).withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(8),
+                                gradient: LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: isAdmin
+                                      ? const [Color(0xFF4F46E5), Color(0xFF1E293B)]
+                                      : const [AppColors.primary, AppColors.accent],
+                                ),
+                                borderRadius: BorderRadius.circular(22),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: accentColor.withValues(alpha: isDark ? 0.40 : 0.28),
+                                    blurRadius: 22,
+                                    offset: const Offset(0, 10),
+                                  ),
+                                ],
                               ),
                               child: Icon(
-                                isAdmin ? Icons.admin_panel_settings : Icons.badge_outlined,
-                                color: isAdmin ? Colors.blueGrey.shade900 : AppColors.primary,
-                                size: 18,
+                                isAdmin ? Icons.admin_panel_settings_rounded : Icons.hub_rounded,
+                                color: Colors.white,
+                                size: 38,
                               ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                isAdmin ? 'Admin Authentication' : 'Employee Operator Login',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          isAdmin
-                              ? 'Enter Administrator Username / Email and Master Password'
-                              : 'Enter your assigned Employee ID, Mobile, or Email',
-                          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                        ),
-                        const SizedBox(height: 18),
-
-                        TextField(
-                          controller: _loginIdCtrl,
-                          decoration: InputDecoration(
-                            labelText: isAdmin ? 'Admin ID / Email' : tr('employee_id'),
-                            hintText: isAdmin ? 'e.g. admin@kvm.com' : tr('employee_id_hint'),
-                            prefixIcon: Icon(isAdmin ? Icons.admin_panel_settings_outlined : Icons.person_outline, size: 20),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: _passwordCtrl,
-                          obscureText: _obscurePassword,
-                          decoration: InputDecoration(
-                            labelText: isAdmin ? 'Admin Master Password' : tr('password'),
-                            hintText: tr('password_hint'),
-                            prefixIcon: const Icon(Icons.lock_outline, size: 20),
-                            suffixIcon: IconButton(
-                              tooltip: _obscurePassword ? 'Show password' : 'Hide password',
-                              icon: Icon(
-                                _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                                size: 20,
-                              ),
-                              onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                             ),
                           ),
-                          onSubmitted: (_) => _handleLogin(),
-                        ),
-
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            SizedBox(
-                              width: 24,
-                              height: 24,
-                              child: Checkbox(
-                                value: _rememberMe,
-                                activeColor: isAdmin ? Colors.blueGrey.shade900 : AppColors.primary,
-                                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                onChanged: (val) {
-                                  final nextVal = val ?? false;
-                                  setState(() {
-                                    _rememberMe = nextVal;
-                                  });
-                                  if (!nextVal) {
-                                    tracker.setRememberMeEnabled(false);
-                                  }
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            InkWell(
-                              onTap: () {
-                                final nextVal = !_rememberMe;
-                                setState(() {
-                                  _rememberMe = nextVal;
-                                });
-                                if (!nextVal) {
-                                  tracker.setRememberMeEnabled(false);
-                                }
-                              },
-                              child: const Text(
-                                'Remember Me',
-                                style: TextStyle(fontSize: 12, color: AppColors.textSecondary, fontWeight: FontWeight.w500),
-                              ),
-                            ),
-                            const Spacer(),
-                            if (!isAdmin)
-                              TextButton(
-                                onPressed: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(builder: (_) => const ForgotPasswordScreen()),
-                                  );
-                                },
-                                style: TextButton.styleFrom(
-                                  padding: EdgeInsets.zero,
-                                  minimumSize: const Size(50, 30),
-                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          const SizedBox(height: 16),
+                          Text(
+                            tr('app_title'),
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.displayLarge?.copyWith(
+                                  fontSize: 25,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.3,
+                                  color: context.primaryText,
                                 ),
-                                child: const Text('Forgot Password?', style: TextStyle(fontSize: 12)),
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              LivePulseIndicator(color: accentColor, size: 7),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  isAdmin ? tr('admin_portal_subtitle') : tr('login_subtitle'),
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: context.secondaryText, fontSize: 13, fontWeight: FontWeight.w500),
+                                ),
                               ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-
-                        ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: isAdmin ? Colors.blueGrey.shade900 : AppColors.primary,
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                          ),
-                          onPressed: _handleLogin,
-                          child: Text(isAdmin ? 'Authenticate as Admin' : tr('sign_in')),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                // Dedicated Role Switch-Over at the bottom
-                Container(
-                  decoration: BoxDecoration(
-                    color: isAdmin ? Colors.blue.shade50 : Colors.grey.shade100,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isAdmin ? Colors.blue.shade200 : Colors.grey.shade300,
-                    ),
-                  ),
-                  child: InkWell(
-                    onTap: () {
-                      setState(() {
-                        _selectedRole = isAdmin ? 'employee' : 'admin';
-                        _loginIdCtrl.clear();
-                        _passwordCtrl.clear();
-                      });
-                    },
-                    borderRadius: BorderRadius.circular(12),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-                      child: Row(
-                        children: [
-                          Icon(
-                            isAdmin ? Icons.badge_outlined : Icons.admin_panel_settings,
-                            color: isAdmin ? AppColors.primary : Colors.blueGrey.shade900,
-                            size: 24,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  isAdmin ? 'Sign in as Field Employee' : 'Sign in as Admin / Supervisor',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                    color: isAdmin ? AppColors.primary : Colors.blueGrey.shade900,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  isAdmin
-                                      ? 'Switch to station operator shift login'
-                                      : 'Switch to fleet management & admin controls',
-                                  style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Icon(
-                            Icons.arrow_forward_ios,
-                            size: 14,
-                            color: isAdmin ? AppColors.primary : Colors.blueGrey.shade700,
+                            ],
                           ),
                         ],
                       ),
                     ),
-                  ),
-                ),
+                    const SizedBox(height: 22),
 
-                const SizedBox(height: 16),
-                Center(
-                  child: TextButton.icon(
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.textSecondary,
+                    CinematicEntrance(
+                      index: 1,
+                      child: FrostedGlassCard(
+                        padding: const EdgeInsets.all(22),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(7),
+                                  decoration: BoxDecoration(
+                                    color: context.softTint(accentColor, lightAlpha: 0.1, darkAlpha: 0.18),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Icon(
+                                    isAdmin ? Icons.shield_outlined : Icons.verified_user_outlined,
+                                    color: accentColor,
+                                    size: 19,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        isAdmin ? tr('admin_login_title') : tr('employee_login_title'),
+                                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16.5, color: context.primaryText),
+                                      ),
+                                      Text(
+                                        isAdmin ? tr('admin_login_desc') : tr('employee_login_desc'),
+                                        style: TextStyle(fontSize: 11.5, color: context.secondaryText),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 18),
+
+                            TextField(
+                              controller: _loginIdCtrl,
+                              decoration: InputDecoration(
+                                labelText: isAdmin ? tr('admin_id_label') : tr('employee_id'),
+                                hintText: isAdmin ? tr('admin_id_hint') : tr('employee_id_hint'),
+                                prefixIcon: Icon(isAdmin ? Icons.admin_panel_settings_outlined : Icons.person_outline, size: 20),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _passwordCtrl,
+                              obscureText: _obscurePassword,
+                              decoration: InputDecoration(
+                                labelText: tr('password'),
+                                hintText: tr('password_hint'),
+                                prefixIcon: const Icon(Icons.lock_outline, size: 20),
+                                suffixIcon: IconButton(
+                                  tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+                                  icon: Icon(
+                                    _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                                    size: 20,
+                                  ),
+                                  onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                                ),
+                              ),
+                              onSubmitted: (_) => _handleLogin(),
+                            ),
+
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: Checkbox(
+                                    value: _rememberMe,
+                                    activeColor: accentColor,
+                                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    onChanged: (val) {
+                                      final nextVal = val ?? false;
+                                      setState(() => _rememberMe = nextVal);
+                                      if (!nextVal) tracker.setRememberMeEnabled(false);
+                                    },
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                InkWell(
+                                  onTap: () {
+                                    final nextVal = !_rememberMe;
+                                    setState(() => _rememberMe = nextVal);
+                                    if (!nextVal) tracker.setRememberMeEnabled(false);
+                                  },
+                                  child: Text(
+                                    'Remember Me',
+                                    style: TextStyle(fontSize: 12, color: context.secondaryText, fontWeight: FontWeight.w500),
+                                  ),
+                                ),
+                                const Spacer(),
+                                if (!isAdmin)
+                                  TextButton(
+                                    onPressed: () {
+                                      Navigator.push(
+                                        context,
+                                        FadeSlidePageRoute(builder: (_) => const ForgotPasswordScreen()),
+                                      );
+                                    },
+                                    style: TextButton.styleFrom(
+                                      padding: EdgeInsets.zero,
+                                      minimumSize: const Size(50, 30),
+                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                    child: const Text('Forgot Password?', style: TextStyle(fontSize: 12)),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+
+                            Container(
+                              height: 50,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(12),
+                                gradient: LinearGradient(
+                                  colors: isAdmin
+                                      ? const [Color(0xFF4F46E5), Color(0xFF1E293B)]
+                                      : const [AppColors.primary, AppColors.accent],
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: accentColor.withValues(alpha: 0.32),
+                                    blurRadius: 14,
+                                    offset: const Offset(0, 6),
+                                  ),
+                                ],
+                              ),
+                              child: ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.transparent,
+                                  shadowColor: Colors.transparent,
+                                  foregroundColor: Colors.white,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                ),
+                                onPressed: _handleLogin,
+                                child: Text(
+                                  isAdmin ? tr('sign_in_as_admin') : tr('sign_in'),
+                                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                    icon: const Icon(Icons.cloud_sync_outlined, size: 16),
-                    label: Text(
-                      'Cloud Server: ${ApiService.baseUrl}',
-                      style: const TextStyle(fontSize: 11),
+
+                    if (!isAdmin) ...[
+                      const SizedBox(height: 14),
+                      CinematicEntrance(
+                        index: 2,
+                        child: Center(
+                          child: OutlinedButton.icon(
+                            onPressed: _openAdminLogin,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: isDark ? const Color(0xFF818CF8) : const Color(0xFF334155),
+                              side: BorderSide(color: context.borderColor),
+                              backgroundColor: (isDark ? const Color(0xFF0F172A) : Colors.white).withValues(alpha: 0.85),
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            icon: const Icon(Icons.admin_panel_settings_outlined, size: 17),
+                            label: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  tr('go_to_admin_login'),
+                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                                ),
+                                const SizedBox(width: 4),
+                                const Icon(Icons.arrow_forward_rounded, size: 15),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+
+                    const SizedBox(height: 16),
+                    Center(
+                      child: TextButton.icon(
+                        style: TextButton.styleFrom(foregroundColor: context.secondaryText),
+                        icon: const Icon(Icons.cloud_sync_outlined, size: 16),
+                        label: Text('Cloud Server: ${ApiService.baseUrl}', style: const TextStyle(fontSize: 11)),
+                        onPressed: _showServerConfigDialog,
+                      ),
                     ),
-                    onPressed: _showServerConfigDialog,
-                  ),
+                    Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: context.softTint(accentColor, lightAlpha: 0.08, darkAlpha: 0.16),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: context.borderColor),
+                        ),
+                        child: Text(
+                          'KVM WFM • Version 1.3.0',
+                          style: TextStyle(fontSize: 11, color: context.secondaryText, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const Center(
-                  child: Text(
-                    'KVM WFM • Version 1.2.1',
-                    style: TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.w500),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
   }
 
   void _showServerConfigDialog() {

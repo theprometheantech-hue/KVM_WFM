@@ -29,9 +29,9 @@ class LocationDetailsModal extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -132,23 +132,23 @@ class LocationDetailsModal extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: Colors.blue.shade50,
+                color: context.softTint(AppColors.info, lightAlpha: 0.08, darkAlpha: 0.16),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Colors.blue.shade200),
+                border: Border.all(color: context.brandAccent.withOpacity(0.35)),
               ),
               child: Row(
                 children: [
-                  Icon(Icons.location_on, color: Colors.blue.shade700, size: 22),
+                  Icon(Icons.location_on, color: context.brandAccent, size: 22),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Shift GPS Location Verified', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                        Text('Shift GPS Location Verified', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: context.primaryText)),
                         Text(
                           '${station.checkinLatitude!.toStringAsFixed(6)}, ${station.checkinLongitude!.toStringAsFixed(6)}'
                           '${station.lastGpsAt != null && station.lastGpsAt!.isNotEmpty ? ' • Ping: ${station.lastGpsAt}' : ''}',
-                          style: TextStyle(fontSize: 11, color: Colors.blue.shade900, fontFamily: 'monospace'),
+                          style: TextStyle(fontSize: 11, color: context.brandAccent, fontFamily: 'monospace'),
                         ),
                       ],
                     ),

@@ -53,13 +53,13 @@ class GatePassHistoryScreen extends StatelessWidget {
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
-                                  color: Colors.green.shade50,
+                                  color: context.softTint(AppColors.success, lightAlpha: 0.12, darkAlpha: 0.22),
                                   borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: Colors.green.shade300),
+                                  border: Border.all(color: (context.isDark ? AppColors.darkSuccess : Colors.green.shade300)),
                                 ),
-                                child: const Text(
+                                child: Text(
                                   'GATE EXIT AUTHORIZED',
-                                  style: TextStyle(color: Colors.green, fontSize: 10, fontWeight: FontWeight.bold),
+                                  style: TextStyle(color: context.isDark ? AppColors.darkSuccess : Colors.green, fontSize: 10, fontWeight: FontWeight.bold),
                                 ),
                               ),
                             ],
