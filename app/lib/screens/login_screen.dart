@@ -62,7 +62,10 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
 
     // If Remember Me was saved under the Admin portal and we opened default landing,
     // navigate straight to the separate AdminLoginScreen.
-    if (remember && savedRoleIsAdmin && !widget.isAdminPortal && widget.autoRedirectSavedAdmin) {
+    if (remember &&
+        savedRoleIsAdmin &&
+        !widget.isAdminPortal &&
+        widget.autoRedirectSavedAdmin) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         Navigator.push(
@@ -90,6 +93,20 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
     Navigator.push(
       context,
       FadeSlidePageRoute(builder: (_) => const AdminLoginScreen()),
+    );
+  }
+
+  void _openEmployeeLogin() {
+    if (Navigator.canPop(context)) {
+      Navigator.pop(context);
+      return;
+    }
+
+    Navigator.pushReplacement(
+      context,
+      FadeSlidePageRoute(
+        builder: (_) => const SimpleLoginScreen(autoRedirectSavedAdmin: false),
+      ),
     );
   }
 
@@ -123,9 +140,12 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
     if (widget.isAdminPortal) {
       // Dedicated Administrator Authentication
       final adminUser = tracker.findEmployeeByLogin(id, pass);
-      final isMasterAdmin = (id.toLowerCase() == 'admin@kvm.com' || id.toLowerCase() == 'admin-01' || id.toLowerCase() == 'admin') &&
+      final isMasterAdmin = (id.toLowerCase() == 'admin@kvm.com' ||
+              id.toLowerCase() == 'admin-01' ||
+              id.toLowerCase() == 'admin') &&
           pass == 'Password123';
-      final isAdminUser = adminUser != null && adminUser.employeeId == 'ADMIN-01';
+      final isAdminUser =
+          adminUser != null && adminUser.employeeId == 'ADMIN-01';
 
       if (isMasterAdmin || isAdminUser) {
         if (_rememberMe) {
@@ -165,7 +185,8 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
       } else if (adminUser != null) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('Employees & Supervisors sign in via Employee Login.'),
+            content: const Text(
+                'Employees & Supervisors sign in via Employee Login.'),
             backgroundColor: Colors.amber.shade800,
             action: SnackBarAction(
               label: 'Employee Login',
@@ -189,7 +210,8 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
         if (emp.employeeId == 'ADMIN-01') {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: const Text('This is an Admin account. Please use Admin Login.'),
+              content: const Text(
+                  'This is an Admin account. Please use Admin Login.'),
               backgroundColor: Colors.amber.shade800,
               action: SnackBarAction(
                 label: 'Open Admin Login',
@@ -206,7 +228,8 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(
-              builder: (_) => ChangePasswordScreen(employeeId: emp.employeeId, isForcedFirstTime: true),
+              builder: (_) => ChangePasswordScreen(
+                  employeeId: emp.employeeId, isForcedFirstTime: true),
             ),
           );
           return;
@@ -218,7 +241,8 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
             context: context,
             builder: (ctx) => AlertDialog(
               title: const Text('Password Expired (90-Day Policy)'),
-              content: const Text('Your corporate password has expired (3-month policy). Please set a new password to proceed.'),
+              content: const Text(
+                  'Your corporate password has expired (3-month policy). Please set a new password to proceed.'),
               actions: [
                 ElevatedButton(
                   onPressed: () {
@@ -226,7 +250,9 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                     Navigator.pushReplacement(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => ChangePasswordScreen(employeeId: emp.employeeId, isForcedFirstTime: false),
+                        builder: (_) => ChangePasswordScreen(
+                            employeeId: emp.employeeId,
+                            isForcedFirstTime: false),
                       ),
                     );
                   },
@@ -238,29 +264,45 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
           return;
         }
 
-        final isMgr = emp.employeeId.toUpperCase().startsWith('MGR-') || emp.role == 'manager';
-        final isSup = emp.employeeId.toUpperCase().startsWith('SUP-') || emp.role == 'supervisor';
+        final isMgr = emp.employeeId.toUpperCase().startsWith('MGR-') ||
+            emp.role == 'manager';
+        final isSup = emp.employeeId.toUpperCase().startsWith('SUP-') ||
+            emp.role == 'supervisor';
 
         // Match station ONLY for Field Operators (Supervisors & Managers are Hub-based, never fixed to a station)
         String targetStationId = 'STN-001';
         if (!isMgr && !isSup) {
-          if (emp.assignedStationId != null && emp.assignedStationId!.isNotEmpty) {
-            final idMatch = tracker.stations.where((s) => s.stationId == emp.assignedStationId);
+          if (emp.assignedStationId != null &&
+              emp.assignedStationId!.isNotEmpty) {
+            final idMatch = tracker.stations
+                .where((s) => s.stationId == emp.assignedStationId);
             if (idMatch.isNotEmpty) {
               targetStationId = idMatch.first.stationId;
-            } else if (emp.assignedStationName != null && emp.assignedStationName!.isNotEmpty) {
+            } else if (emp.assignedStationName != null &&
+                emp.assignedStationName!.isNotEmpty) {
               final nameMatch = tracker.stations.where(
-                (s) => s.stationName.toLowerCase().contains(emp.assignedStationName!.toLowerCase()) ||
-                       emp.assignedStationName!.toLowerCase().contains(s.stationName.toLowerCase()),
+                (s) =>
+                    s.stationName
+                        .toLowerCase()
+                        .contains(emp.assignedStationName!.toLowerCase()) ||
+                    emp.assignedStationName!
+                        .toLowerCase()
+                        .contains(s.stationName.toLowerCase()),
               );
               if (nameMatch.isNotEmpty) {
                 targetStationId = nameMatch.first.stationId;
               }
             }
-          } else if (emp.assignedStationName != null && emp.assignedStationName!.isNotEmpty) {
+          } else if (emp.assignedStationName != null &&
+              emp.assignedStationName!.isNotEmpty) {
             final matchedStn = tracker.stations.firstWhere(
-              (s) => s.stationName.toLowerCase().contains(emp.assignedStationName!.toLowerCase()) ||
-                     emp.assignedStationName!.toLowerCase().contains(s.stationName.toLowerCase()),
+              (s) =>
+                  s.stationName
+                      .toLowerCase()
+                      .contains(emp.assignedStationName!.toLowerCase()) ||
+                  emp.assignedStationName!
+                      .toLowerCase()
+                      .contains(s.stationName.toLowerCase()),
               orElse: () => tracker.stations.first,
             );
             targetStationId = matchedStn.stationId;
@@ -269,7 +311,8 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
           }
         }
 
-        final resolvedHrmsRole = isMgr ? 'manager' : (isSup ? 'supervisor' : 'employee');
+        final resolvedHrmsRole =
+            isMgr ? 'manager' : (isSup ? 'supervisor' : 'employee');
         final resolvedHrmsZone = isMgr ? 'ALL' : emp.assignedZone;
 
         if (_rememberMe) {
@@ -321,7 +364,8 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
         } else {
           tracker.currentHrmsRole = 'employee';
           tracker.currentHrmsZone = emp.assignedZone;
-          final stnMatches = tracker.stations.where((s) => s.stationId == targetStationId);
+          final stnMatches =
+              tracker.stations.where((s) => s.stationId == targetStationId);
           final stnLabel = stnMatches.isNotEmpty
               ? stnMatches.first.stationName
               : (emp.assignedStationName ?? '');
@@ -340,7 +384,8 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Invalid Employee credentials. Please check your ID and Password.'),
+            content: Text(
+                'Invalid Employee credentials. Please check your ID and Password.'),
             backgroundColor: AppColors.error,
           ),
         );
@@ -367,43 +412,16 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        if (isAdmin)
-                          TextButton.icon(
-                            onPressed: () {
-                              if (Navigator.canPop(context)) {
-                                Navigator.pop(context);
-                              } else {
-                                Navigator.pushReplacement(
-                                  context,
-                                  FadeSlidePageRoute(
-                                    builder: (_) => const SimpleLoginScreen(autoRedirectSavedAdmin: false),
-                                  ),
-                                );
-                              }
-                            },
-                            style: TextButton.styleFrom(
-                              foregroundColor: context.primaryText,
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            ),
-                            icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                            label: Text(
-                              tr('back_to_employee_login'),
-                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                            ),
-                          )
-                        else
-                          const SizedBox.shrink(),
-                        const Row(
-                          children: [
-                            ThemeToggleButton(isCompact: true),
-                            SizedBox(width: 8),
-                            LanguageToggleButton(isCompact: true),
-                          ],
-                        ),
-                      ],
+                    const Align(
+                      alignment: Alignment.centerRight,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ThemeToggleButton(isCompact: true),
+                          SizedBox(width: 8),
+                          LanguageToggleButton(isCompact: true),
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 16),
                     CinematicEntrance(
@@ -421,20 +439,29 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                                   begin: Alignment.topLeft,
                                   end: Alignment.bottomRight,
                                   colors: isAdmin
-                                      ? const [Color(0xFF4F46E5), Color(0xFF1E293B)]
-                                      : const [AppColors.primary, AppColors.accent],
+                                      ? const [
+                                          Color(0xFF4F46E5),
+                                          Color(0xFF1E293B)
+                                        ]
+                                      : const [
+                                          AppColors.primary,
+                                          AppColors.accent
+                                        ],
                                 ),
                                 borderRadius: BorderRadius.circular(22),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: accentColor.withValues(alpha: isDark ? 0.40 : 0.28),
+                                    color: accentColor.withValues(
+                                        alpha: isDark ? 0.40 : 0.28),
                                     blurRadius: 22,
                                     offset: const Offset(0, 10),
                                   ),
                                 ],
                               ),
                               child: Icon(
-                                isAdmin ? Icons.admin_panel_settings_rounded : Icons.hub_rounded,
+                                isAdmin
+                                    ? Icons.admin_panel_settings_rounded
+                                    : Icons.hub_rounded,
                                 color: Colors.white,
                                 size: 38,
                               ),
@@ -444,7 +471,10 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                           Text(
                             tr('app_title'),
                             textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.displayLarge?.copyWith(
+                            style: Theme.of(context)
+                                .textTheme
+                                .displayLarge
+                                ?.copyWith(
                                   fontSize: 25,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: -0.3,
@@ -459,9 +489,14 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                               const SizedBox(width: 6),
                               Flexible(
                                 child: Text(
-                                  isAdmin ? tr('admin_portal_subtitle') : tr('login_subtitle'),
+                                  isAdmin
+                                      ? tr('admin_portal_subtitle')
+                                      : tr('login_subtitle'),
                                   textAlign: TextAlign.center,
-                                  style: TextStyle(color: context.secondaryText, fontSize: 13, fontWeight: FontWeight.w500),
+                                  style: TextStyle(
+                                      color: context.secondaryText,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500),
                                 ),
                               ),
                             ],
@@ -470,7 +505,6 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                       ),
                     ),
                     const SizedBox(height: 22),
-
                     CinematicEntrance(
                       index: 1,
                       child: FrostedGlassCard(
@@ -483,11 +517,14 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                                 Container(
                                   padding: const EdgeInsets.all(7),
                                   decoration: BoxDecoration(
-                                    color: context.softTint(accentColor, lightAlpha: 0.1, darkAlpha: 0.18),
+                                    color: context.softTint(accentColor,
+                                        lightAlpha: 0.1, darkAlpha: 0.18),
                                     borderRadius: BorderRadius.circular(10),
                                   ),
                                   child: Icon(
-                                    isAdmin ? Icons.shield_outlined : Icons.verified_user_outlined,
+                                    isAdmin
+                                        ? Icons.shield_outlined
+                                        : Icons.verified_user_outlined,
                                     color: accentColor,
                                     size: 19,
                                   ),
@@ -495,15 +532,25 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        isAdmin ? tr('admin_login_title') : tr('employee_login_title'),
-                                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16.5, color: context.primaryText),
+                                        isAdmin
+                                            ? tr('admin_login_title')
+                                            : tr('employee_login_title'),
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 16.5,
+                                            color: context.primaryText),
                                       ),
                                       Text(
-                                        isAdmin ? tr('admin_login_desc') : tr('employee_login_desc'),
-                                        style: TextStyle(fontSize: 11.5, color: context.secondaryText),
+                                        isAdmin
+                                            ? tr('admin_login_desc')
+                                            : tr('employee_login_desc'),
+                                        style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: context.secondaryText),
                                       ),
                                     ],
                                   ),
@@ -511,13 +558,20 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                               ],
                             ),
                             const SizedBox(height: 18),
-
                             TextField(
                               controller: _loginIdCtrl,
                               decoration: InputDecoration(
-                                labelText: isAdmin ? tr('admin_id_label') : tr('employee_id'),
-                                hintText: isAdmin ? tr('admin_id_hint') : tr('employee_id_hint'),
-                                prefixIcon: Icon(isAdmin ? Icons.admin_panel_settings_outlined : Icons.person_outline, size: 20),
+                                labelText: isAdmin
+                                    ? tr('admin_id_label')
+                                    : tr('employee_id'),
+                                hintText: isAdmin
+                                    ? tr('admin_id_hint')
+                                    : tr('employee_id_hint'),
+                                prefixIcon: Icon(
+                                    isAdmin
+                                        ? Icons.admin_panel_settings_outlined
+                                        : Icons.person_outline,
+                                    size: 20),
                               ),
                             ),
                             const SizedBox(height: 12),
@@ -527,19 +581,24 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                               decoration: InputDecoration(
                                 labelText: tr('password'),
                                 hintText: tr('password_hint'),
-                                prefixIcon: const Icon(Icons.lock_outline, size: 20),
+                                prefixIcon:
+                                    const Icon(Icons.lock_outline, size: 20),
                                 suffixIcon: IconButton(
-                                  tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+                                  tooltip: _obscurePassword
+                                      ? 'Show password'
+                                      : 'Hide password',
                                   icon: Icon(
-                                    _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                                    _obscurePassword
+                                        ? Icons.visibility_off_outlined
+                                        : Icons.visibility_outlined,
                                     size: 20,
                                   ),
-                                  onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                                  onPressed: () => setState(() =>
+                                      _obscurePassword = !_obscurePassword),
                                 ),
                               ),
                               onSubmitted: (_) => _handleLogin(),
                             ),
-
                             const SizedBox(height: 10),
                             Row(
                               children: [
@@ -549,11 +608,14 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                                   child: Checkbox(
                                     value: _rememberMe,
                                     activeColor: accentColor,
-                                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    materialTapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
                                     onChanged: (val) {
                                       final nextVal = val ?? false;
                                       setState(() => _rememberMe = nextVal);
-                                      if (!nextVal) tracker.setRememberMeEnabled(false);
+                                      if (!nextVal) {
+                                        tracker.setRememberMeEnabled(false);
+                                      }
                                     },
                                   ),
                                 ),
@@ -562,11 +624,16 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                                   onTap: () {
                                     final nextVal = !_rememberMe;
                                     setState(() => _rememberMe = nextVal);
-                                    if (!nextVal) tracker.setRememberMeEnabled(false);
+                                    if (!nextVal) {
+                                      tracker.setRememberMeEnabled(false);
+                                    }
                                   },
                                   child: Text(
                                     'Remember Me',
-                                    style: TextStyle(fontSize: 12, color: context.secondaryText, fontWeight: FontWeight.w500),
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: context.secondaryText,
+                                        fontWeight: FontWeight.w500),
                                   ),
                                 ),
                                 const Spacer(),
@@ -575,28 +642,37 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                                     onPressed: () {
                                       Navigator.push(
                                         context,
-                                        FadeSlidePageRoute(builder: (_) => const ForgotPasswordScreen()),
+                                        FadeSlidePageRoute(
+                                            builder: (_) =>
+                                                const ForgotPasswordScreen()),
                                       );
                                     },
                                     style: TextButton.styleFrom(
                                       padding: EdgeInsets.zero,
                                       minimumSize: const Size(50, 30),
-                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
                                     ),
-                                    child: const Text('Forgot Password?', style: TextStyle(fontSize: 12)),
+                                    child: const Text('Forgot Password?',
+                                        style: TextStyle(fontSize: 12)),
                                   ),
                               ],
                             ),
                             const SizedBox(height: 16),
-
                             Container(
                               height: 50,
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(12),
                                 gradient: LinearGradient(
                                   colors: isAdmin
-                                      ? const [Color(0xFF4F46E5), Color(0xFF1E293B)]
-                                      : const [AppColors.primary, AppColors.accent],
+                                      ? const [
+                                          Color(0xFF4F46E5),
+                                          Color(0xFF1E293B)
+                                        ]
+                                      : const [
+                                          AppColors.primary,
+                                          AppColors.accent
+                                        ],
                                 ),
                                 boxShadow: [
                                   BoxShadow(
@@ -611,12 +687,17 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                                   backgroundColor: Colors.transparent,
                                   shadowColor: Colors.transparent,
                                   foregroundColor: Colors.white,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12)),
                                 ),
                                 onPressed: _handleLogin,
                                 child: Text(
-                                  isAdmin ? tr('sign_in_as_admin') : tr('sign_in'),
-                                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                                  isAdmin
+                                      ? tr('sign_in_as_admin')
+                                      : tr('sign_in'),
+                                  style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.bold),
                                 ),
                               ),
                             ),
@@ -624,7 +705,6 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                         ),
                       ),
                     ),
-
                     if (!isAdmin) ...[
                       const SizedBox(height: 14),
                       CinematicEntrance(
@@ -633,49 +713,112 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
                           child: OutlinedButton.icon(
                             onPressed: _openAdminLogin,
                             style: OutlinedButton.styleFrom(
-                              foregroundColor: isDark ? const Color(0xFF818CF8) : const Color(0xFF334155),
+                              foregroundColor: isDark
+                                  ? const Color(0xFF818CF8)
+                                  : const Color(0xFF334155),
                               side: BorderSide(color: context.borderColor),
-                              backgroundColor: (isDark ? const Color(0xFF0F172A) : Colors.white).withValues(alpha: 0.85),
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              backgroundColor: (isDark
+                                      ? const Color(0xFF0F172A)
+                                      : Colors.white)
+                                  .withValues(alpha: 0.85),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 10),
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12)),
                             ),
-                            icon: const Icon(Icons.admin_panel_settings_outlined, size: 17),
+                            icon: const Icon(
+                                Icons.admin_panel_settings_outlined,
+                                size: 17),
                             label: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
                                   tr('go_to_admin_login'),
-                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                                  style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600),
                                 ),
                                 const SizedBox(width: 4),
-                                const Icon(Icons.arrow_forward_rounded, size: 15),
+                                const Icon(Icons.arrow_forward_rounded,
+                                    size: 15),
                               ],
                             ),
                           ),
                         ),
                       ),
                     ],
-
+                    if (isAdmin) ...[
+                      const SizedBox(height: 14),
+                      CinematicEntrance(
+                        index: 2,
+                        child: OutlinedButton(
+                          onPressed: _openEmployeeLogin,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: isDark
+                                ? const Color(0xFF818CF8)
+                                : const Color(0xFF334155),
+                            side: BorderSide(color: context.borderColor),
+                            backgroundColor: (isDark
+                                    ? const Color(0xFF0F172A)
+                                    : Colors.white)
+                                .withValues(alpha: 0.85),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.verified_user_outlined,
+                                  size: 18),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  tr('go_to_employee_login'),
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              const Icon(Icons.arrow_forward_rounded, size: 17),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 16),
                     Center(
                       child: TextButton.icon(
-                        style: TextButton.styleFrom(foregroundColor: context.secondaryText),
+                        style: TextButton.styleFrom(
+                            foregroundColor: context.secondaryText),
                         icon: const Icon(Icons.cloud_sync_outlined, size: 16),
-                        label: Text('Cloud Server: ${ApiService.baseUrl}', style: const TextStyle(fontSize: 11)),
+                        label: Text('Cloud Server: ${ApiService.baseUrl}',
+                            style: const TextStyle(fontSize: 11)),
                         onPressed: _showServerConfigDialog,
                       ),
                     ),
                     Center(
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 4),
                         decoration: BoxDecoration(
-                          color: context.softTint(accentColor, lightAlpha: 0.08, darkAlpha: 0.16),
+                          color: context.softTint(accentColor,
+                              lightAlpha: 0.08, darkAlpha: 0.16),
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(color: context.borderColor),
                         ),
                         child: Text(
                           'KVM WFM • Version 1.3.0',
-                          style: TextStyle(fontSize: 11, color: context.secondaryText, fontWeight: FontWeight.w600),
+                          style: TextStyle(
+                              fontSize: 11,
+                              color: context.secondaryText,
+                              fontWeight: FontWeight.w600),
                         ),
                       ),
                     ),
@@ -699,7 +842,8 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
           children: [
             Icon(Icons.dns, color: AppColors.primary),
             SizedBox(width: 8),
-            Text('Cloud Server Settings', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            Text('Cloud Server Settings',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
           ],
         ),
         content: Column(
@@ -722,7 +866,10 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen> {
             const SizedBox(height: 10),
             const Text(
               'Default Localhost: http://10.0.2.2:5000/api (Emulator) or http://localhost:5000/api (Web)',
-              style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: Colors.grey),
+              style: TextStyle(
+                  fontSize: 11,
+                  fontStyle: FontStyle.italic,
+                  color: Colors.grey),
             ),
           ],
         ),

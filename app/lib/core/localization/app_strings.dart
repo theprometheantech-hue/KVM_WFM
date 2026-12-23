@@ -81,6 +81,10 @@ class AppStrings {
       'en': 'Administrator? Go to Admin Login',
       'ta': 'நிர்வாகியா? நிர்வாகி உள்நுழைவுக்குச் செல்லவும்',
     },
+    'go_to_employee_login': {
+      'en': 'Employee? Go to Employee Login',
+      'ta': 'பணியாளரா? பணியாளர் உள்நுழைவுக்குச் செல்லவும்',
+    },
     'back_to_employee_login': {
       'en': 'Back to Employee Login',
       'ta': 'பணியாளர் உள்நுழைவுக்குத் திரும்பு',
@@ -347,7 +351,8 @@ class AppStrings {
     },
     'delete_station_confirm': {
       'en': 'Are you sure you want to delete this station from your fleet?',
-      'ta': 'இந்த நிலையத்தை உங்கள் பட்டியலில் இருந்து நிச்சயமாக நீக்க விரும்புகிறீர்களா?',
+      'ta':
+          'இந்த நிலையத்தை உங்கள் பட்டியலில் இருந்து நிச்சயமாக நீக்க விரும்புகிறீர்களா?',
     },
     'remove_employee_confirm': {
       'en': 'Are you sure you want to remove this employee?',
@@ -474,8 +479,10 @@ class AppStrings {
       'ta': 'பணியை முடித்து வெளியேறவா?',
     },
     'shift_checkout_warning_body': {
-      'en': 'Checking out will end your shift for today and automatically log you out of the app.',
-      'ta': 'பணியை முடித்தால் இன்றைய ஷிப்ட் நிறைவடைந்து தானாக வெளியேற்றப்படுவீர்கள்.',
+      'en':
+          'Checking out will end your shift for today and automatically log you out of the app.',
+      'ta':
+          'பணியை முடித்தால் இன்றைய ஷிப்ட் நிறைவடைந்து தானாக வெளியேற்றப்படுவீர்கள்.',
     },
     'all_zones_summary': {
       'en': 'All Zones Summary',
