@@ -55,6 +55,17 @@ function autoMigrateColumns($pdo)
             'login_attendance' => [
                 'station_name' => "VARCHAR(150) DEFAULT ''",
             ],
+            'stations' => [
+                'state_name' => "VARCHAR(80) DEFAULT 'Tamil Nadu'",
+                'district_name' => "VARCHAR(80) DEFAULT 'Tiruvannamalai'",
+                'geofence_radius_m' => 'INT DEFAULT 500',
+                'station_latitude' => 'DECIMAL(10, 7) DEFAULT NULL',
+                'station_longitude' => 'DECIMAL(11, 7) DEFAULT NULL',
+            ],
+            'duty_logs' => [
+                'selfie_data' => 'LONGTEXT DEFAULT NULL',
+                'geofence_distance_m' => 'INT DEFAULT NULL',
+            ],
         ];
         foreach ($cols as $tbl => $colList) {
             $existing = [];
@@ -153,7 +164,32 @@ function autoMigrateColumns($pdo)
             id INT AUTO_INCREMENT PRIMARY KEY,
             hub_id VARCHAR(50) UNIQUE NOT NULL,
             hub_name VARCHAR(80) UNIQUE NOT NULL,
+            state_name VARCHAR(80) DEFAULT 'Tamil Nadu',
+            district_name VARCHAR(80) DEFAULT 'Tiruvannamalai',
             description VARCHAR(255) DEFAULT '',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS holidays (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            holiday_date DATE UNIQUE NOT NULL,
+            title VARCHAR(150) NOT NULL,
+            state_name VARCHAR(80) DEFAULT 'ALL',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS attendance_corrections (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            correction_id VARCHAR(60) UNIQUE NOT NULL,
+            shift_date DATE NOT NULL,
+            employee_id VARCHAR(50) NOT NULL,
+            employee_name VARCHAR(150) DEFAULT '',
+            station_id VARCHAR(50) DEFAULT '',
+            original_status VARCHAR(40) DEFAULT '',
+            new_status VARCHAR(40) NOT NULL,
+            corrected_checkin VARCHAR(40) DEFAULT NULL,
+            corrected_checkout VARCHAR(40) DEFAULT NULL,
+            reason TEXT NOT NULL,
+            corrected_by_id VARCHAR(50) DEFAULT '',
+            corrected_by_name VARCHAR(150) DEFAULT '',
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )");
         $hubCnt = (int) $pdo->query("SELECT COUNT(*) FROM hubs")->fetchColumn();
@@ -442,14 +478,19 @@ if (($uri === '/api/fleet/overview' || $uri === '/fleet/overview') && $method ==
         } catch (Exception $e) { /* Ignore if exists */
         }
 
-        $stmt = $pdo->query("SELECT station_id AS machineId, station_name AS locationName, machine_code AS machineCode, COALESCE(zone, 'North') AS zone, is_present AS isStaffPresent, employee_name AS assignedOperator, employee_id AS employeeId, check_in_time AS checkInTime, checkin_latitude AS checkinLatitude, checkin_longitude AS checkinLongitude, checkin_address AS checkinAddress, last_gps_at AS lastGpsAt, address, bin_capacity AS binCapacity, today_bottles_received AS todayTotalDeposited, today_bottles_packed AS todayTotalDispatchedToVendor, today_crates_packed AS currentBinHoldings, COALESCE(today_bottles_damaged, 0) AS todayBottlesDamaged, COALESCE(today_bottles_dispatched, 0) AS todayBottlesDispatched, COALESCE(today_crates_dispatched, 0) AS todayCratesDispatched, COALESCE(missed_checkout, FALSE) AS missedCheckout, last_checkin_at AS lastCheckinAt, last_updated_time AS lastReadingTime FROM stations ORDER BY id ASC");
+        $stmt = $pdo->query("SELECT station_id AS machineId, station_name AS locationName, machine_code AS machineCode, COALESCE(state_name, 'Tamil Nadu') AS stateName, COALESCE(district_name, 'Tiruvannamalai') AS districtName, COALESCE(zone, 'North') AS zone, COALESCE(geofence_radius_m, 500) AS geofenceRadiusM, station_latitude AS stationLatitude, station_longitude AS stationLongitude, is_present AS isStaffPresent, employee_name AS assignedOperator, employee_id AS employeeId, check_in_time AS checkInTime, checkin_latitude AS checkinLatitude, checkin_longitude AS checkinLongitude, checkin_address AS checkinAddress, last_gps_at AS lastGpsAt, address, bin_capacity AS binCapacity, today_bottles_received AS todayTotalDeposited, today_bottles_packed AS todayTotalDispatchedToVendor, today_crates_packed AS currentBinHoldings, COALESCE(today_bottles_damaged, 0) AS todayBottlesDamaged, COALESCE(today_bottles_dispatched, 0) AS todayBottlesDispatched, COALESCE(today_crates_dispatched, 0) AS todayCratesDispatched, COALESCE(missed_checkout, FALSE) AS missedCheckout, last_checkin_at AS lastCheckinAt, last_updated_time AS lastReadingTime FROM stations ORDER BY id ASC");
         $stations = $stmt->fetchAll();
 
         // Convert boolean/integer/float fields for Flutter JSON parity
         foreach ($stations as &$stn) {
             $stn['isStaffPresent'] = (bool) $stn['isStaffPresent'];
             $stn['missedCheckout'] = (bool) ($stn['missedCheckout'] ?? false);
+            $stn['stateName'] = $stn['stateName'] ?: 'Tamil Nadu';
+            $stn['districtName'] = $stn['districtName'] ?: 'Tiruvannamalai';
             $stn['zone'] = $stn['zone'] ?: 'North';
+            $stn['geofenceRadiusM'] = (int) ($stn['geofenceRadiusM'] ?? 500);
+            $stn['stationLatitude'] = !empty($stn['stationLatitude']) ? (float) $stn['stationLatitude'] : null;
+            $stn['stationLongitude'] = !empty($stn['stationLongitude']) ? (float) $stn['stationLongitude'] : null;
             $stn['todayTotalDeposited'] = (int) $stn['todayTotalDeposited'];
             $stn['todayTotalDispatchedToVendor'] = (int) $stn['todayTotalDispatchedToVendor'];
             $stn['currentBinHoldings'] = (int) $stn['currentBinHoldings'];
@@ -599,20 +640,20 @@ if (($uri === '/api/employee/admin-add' || $uri === '/employee/admin-add') && $m
     $customMachineCode = trim($data['machineCode'] ?? '');
     $address = trim($data['address'] ?? '');
     $role = strtolower(trim($data['role'] ?? 'employee'));
-    if (!in_array($role, ['employee', 'supervisor', 'manager'])) {
+    if (!in_array($role, ['employee', 'supervisor', 'manager', 'hr', 'accounts'])) {
         $role = 'employee';
     }
     $assignedZone = trim($data['assignedZone'] ?? '');
     if (empty($assignedZone) || strtoupper($assignedZone) === 'ALL') {
-        $assignedZone = ($role === 'manager') ? 'ALL' : 'North';
+        $assignedZone = in_array($role, ['manager', 'hr', 'accounts']) ? 'ALL' : 'North';
     }
     if ($role === 'supervisor') {
         $assignedStationId = '';
         $assignedStationName = "$assignedZone Hub";
-    } elseif ($role === 'manager') {
+    } elseif (in_array($role, ['manager', 'hr', 'accounts'])) {
         $assignedZone = 'ALL';
         $assignedStationId = '';
-        $assignedStationName = 'All Hubs (Manager)';
+        $assignedStationName = 'All Hubs (' . strtoupper($role) . ')';
     }
 
     if (empty($fullName) || empty($mobileNumber)) {
@@ -803,7 +844,7 @@ if (($uri === '/api/employee/update' || $uri === '/employee/update') && $method 
     $mobileNumber = trim($data['mobileNumber'] ?? '');
     $email = trim($data['email'] ?? '');
     $role = strtolower(trim($data['role'] ?? 'employee'));
-    if (!in_array($role, ['employee', 'supervisor', 'manager'])) {
+    if (!in_array($role, ['employee', 'supervisor', 'manager', 'hr', 'accounts'])) {
         $role = 'employee';
     }
     $assignedStationId = trim($data['assignedStationId'] ?? '');
@@ -963,17 +1004,31 @@ if (($uri === '/api/attendance/shift-checkin' || $uri === '/attendance/shift-che
     $latitude = isset($data['latitude']) && $data['latitude'] !== null ? (float) $data['latitude'] : null;
     $longitude = isset($data['longitude']) && $data['longitude'] !== null ? (float) $data['longitude'] : null;
     $locationName = trim($data['locationName'] ?? '');
+    $selfieBase64 = trim($data['selfieBase64'] ?? '');
+    $bypassGeofence = !empty($data['bypassGeofence']);
     $now = date('c');
     $istPretty = date('d M Y, h:i A') . ' IST';
 
     try {
-        $stnStmt = $pdo->prepare("SELECT station_id, station_name, machine_code, COALESCE(zone, 'North') AS zone FROM stations WHERE station_id = ? OR machine_code = ? LIMIT 1");
+        $stnStmt = $pdo->prepare("SELECT station_id, station_name, machine_code, COALESCE(zone, 'North') AS zone, COALESCE(geofence_radius_m, 500) AS geofence_radius_m, station_latitude, station_longitude FROM stations WHERE station_id = ? OR machine_code = ? LIMIT 1");
         $stnStmt->execute([$machineId, $machineId]);
         $stnRow = $stnStmt->fetch();
         $realStnId = $stnRow['station_id'] ?? $machineId;
         $realMchCode = $stnRow['machine_code'] ?? $machineId;
         $stnZone = $stnRow['zone'] ?? 'North';
         $stnDisplay = !empty($locationName) ? $locationName : ($stnRow['station_name'] ?? $realStnId);
+        $allowedRadiusM = (int) ($stnRow['geofence_radius_m'] ?? 500);
+        $geofenceDistM = null;
+        if ($stnRow && $stnRow['station_latitude'] !== null && $stnRow['station_longitude'] !== null && $latitude !== null && $longitude !== null) {
+            $lat1 = deg2rad((float) $stnRow['station_latitude']);
+            $lon1 = deg2rad((float) $stnRow['station_longitude']);
+            $lat2 = deg2rad($latitude);
+            $lon2 = deg2rad($longitude);
+            $dLat = $lat2 - $lat1;
+            $dLon = $lon2 - $lon1;
+            $a = sin($dLat / 2) * sin($dLat / 2) + cos($lat1) * cos($lat2) * sin($dLon / 2) * sin($dLon / 2);
+            $geofenceDistM = (int) round(6371000 * 2 * atan2(sqrt($a), sqrt(1 - $a)));
+        }
 
         if ($status === 'OFF_DUTY' || $status === 'AUTO_CHECKOUT_12H' || $status === 'AUTO_GEOFENCE_1KM') {
             $isAuto12h = ($status === 'AUTO_CHECKOUT_12H');
@@ -1038,6 +1093,18 @@ if (($uri === '/api/attendance/shift-checkin' || $uri === '/attendance/shift-che
             exit();
         }
 
+        if ($status === 'ON_DUTY' && !$bypassGeofence && $geofenceDistM !== null && $allowedRadiusM > 0 && $geofenceDistM > $allowedRadiusM) {
+            http_response_code(403);
+            echo json_encode([
+                'success' => false,
+                'geofenceBlocked' => true,
+                'distanceMeters' => $geofenceDistM,
+                'allowedRadiusMeters' => $allowedRadiusM,
+                'error' => "Outside station geofence ({$geofenceDistM}m away, allowed {$allowedRadiusM}m).",
+            ]);
+            exit();
+        }
+
         $stmt = $pdo->prepare("UPDATE stations SET is_present = TRUE, employee_name = ?, employee_id = ?, check_in_time = ?, last_checkin_at = ?, last_updated_time = ?, missed_checkout = FALSE, checkin_latitude = COALESCE(?, checkin_latitude), checkin_longitude = COALESCE(?, checkin_longitude), checkin_address = ?, last_gps_at = CASE WHEN ? IS NOT NULL THEN ? ELSE last_gps_at END WHERE station_id = ? OR machine_code = ?");
         $stmt->execute([$employeeName, $employeeId, $now, $istPretty, "Checked In • $istPretty", $latitude, $longitude, $stnDisplay, $latitude, $istPretty, $realStnId, $realMchCode]);
 
@@ -1048,8 +1115,8 @@ if (($uri === '/api/attendance/shift-checkin' || $uri === '/attendance/shift-che
 
         $logId = "ATT-" . time() . "-" . rand(100, 999);
         $coordsSummary = ($latitude !== null && $longitude !== null) ? "Checkin: $stnDisplay ($istPretty) • GPS: $latitude, $longitude" : "Checkin: $stnDisplay ($istPretty)";
-        $logStmt = $pdo->prepare("INSERT INTO duty_logs (log_id, station_id, machine_code, employee_id, employee_name, entry_type, bottle_count, crate_count, vehicle_or_driver, timestamp) VALUES (?, ?, ?, ?, ?, 'SHIFT_CHECKIN', 0, 0, ?, ?)");
-        $logStmt->execute([$logId, $realStnId, $realMchCode, $employeeId, $employeeName, $coordsSummary, $now]);
+        $logStmt = $pdo->prepare("INSERT INTO duty_logs (log_id, station_id, machine_code, employee_id, employee_name, entry_type, bottle_count, crate_count, vehicle_or_driver, selfie_data, geofence_distance_m, timestamp) VALUES (?, ?, ?, ?, ?, 'SHIFT_CHECKIN', 0, 0, ?, ?, ?, ?)");
+        $logStmt->execute([$logId, $realStnId, $realMchCode, $employeeId, $employeeName, $coordsSummary, !empty($selfieBase64) ? $selfieBase64 : null, $geofenceDistM, $now]);
 
         logActivityNotification(
             $pdo,
@@ -1186,7 +1253,7 @@ if (($uri === '/api/attendance/shift-logs' || $uri === '/attendance/shift-logs')
     $endDate = trim($_GET['endDate'] ?? date('Y-m-d'));
 
     try {
-        $sql = "SELECT d.log_id AS logId, d.station_id AS stationId, COALESCE(s.station_name, d.station_id) AS stationName, COALESCE(s.zone, 'North') AS zone, COALESCE(s.is_present, 0) AS stationIsPresent, COALESCE(s.employee_id, '') AS stationEmpId, d.employee_id AS employeeId, d.employee_name AS employeeName, d.entry_type AS entryType, d.vehicle_or_driver AS summary, d.timestamp AS rawTimestamp, DATE(d.created_at) AS shiftDate, d.created_at AS createdAt FROM duty_logs d LEFT JOIN stations s ON d.station_id = s.station_id WHERE d.entry_type IN ('SHIFT_CHECKIN', 'SHIFT_CHECKOUT', 'AUTO_CHECKOUT_12H', 'AUTO_GEOFENCE_1KM') AND DATE(d.created_at) BETWEEN ? AND ?";
+        $sql = "SELECT d.log_id AS logId, d.station_id AS stationId, COALESCE(s.station_name, d.station_id) AS stationName, COALESCE(s.state_name, 'Tamil Nadu') AS stateName, COALESCE(s.district_name, 'Tiruvannamalai') AS districtName, COALESCE(s.zone, 'North') AS zone, COALESCE(s.is_present, 0) AS stationIsPresent, COALESCE(s.employee_id, '') AS stationEmpId, d.employee_id AS employeeId, d.employee_name AS employeeName, d.entry_type AS entryType, d.vehicle_or_driver AS summary, d.selfie_data AS selfieData, d.geofence_distance_m AS geofenceDistanceM, d.timestamp AS rawTimestamp, DATE(d.created_at) AS shiftDate, d.created_at AS createdAt FROM duty_logs d LEFT JOIN stations s ON d.station_id = s.station_id WHERE d.entry_type IN ('SHIFT_CHECKIN', 'SHIFT_CHECKOUT', 'AUTO_CHECKOUT_12H', 'AUTO_GEOFENCE_1KM') AND DATE(d.created_at) BETWEEN ? AND ?";
         $params = [$startDate, $endDate];
         if (!empty($empId)) {
             $sql .= " AND d.employee_id = ?";
@@ -1217,6 +1284,8 @@ if (($uri === '/api/attendance/shift-logs' || $uri === '/attendance/shift-logs')
                     'employeeName' => $r['employeeName'],
                     'stationId' => $r['stationId'],
                     'stationName' => $r['stationName'],
+                    'stateName' => $r['stateName'],
+                    'districtName' => $r['districtName'],
                     'zone' => $r['zone'],
                     'plannedShift' => '12:00 PM – 10:00 PM IST',
                     'checkInIso' => null,
@@ -1224,13 +1293,26 @@ if (($uri === '/api/attendance/shift-logs' || $uri === '/attendance/shift-logs')
                     'checkOutIso' => null,
                     'checkOutPretty' => null,
                     'checkOutType' => null,
+                    'hasSelfie' => false,
+                    'geofenceDistanceM' => null,
                     'lateMinutes' => 0,
                     'isLate' => false,
                     'earlyOutMinutes' => 0,
                     'isEarlyOut' => false,
+                    'isHalfDay' => false,
+                    'isHoliday' => false,
+                    'holidayTitle' => null,
+                    'correctionReason' => null,
+                    'correctedBy' => null,
                     'durationMinutes' => 0,
                     'status' => 'ON_DUTY',
                 ];
+            }
+            if (!empty($r['selfieData'])) {
+                $grouped[$key]['hasSelfie'] = true;
+            }
+            if ($r['geofenceDistanceM'] !== null) {
+                $grouped[$key]['geofenceDistanceM'] = (int) $r['geofenceDistanceM'];
             }
             $tsStr = !empty($r['rawTimestamp']) ? $r['rawTimestamp'] : $r['createdAt'];
             $ts = strtotime($tsStr);
@@ -1270,8 +1352,26 @@ if (($uri === '/api/attendance/shift-logs' || $uri === '/attendance/shift-logs')
             }
         }
 
+        $holidayMap = [];
+        try {
+            $hStmt = $pdo->prepare("SELECT holiday_date, title FROM holidays WHERE holiday_date BETWEEN ? AND ?");
+            $hStmt->execute([$startDate, $endDate]);
+            foreach ($hStmt->fetchAll() as $hr) {
+                $holidayMap[$hr['holiday_date']] = $hr['title'];
+            }
+        } catch (Exception $e) {}
+
+        $corrMap = [];
+        try {
+            $cStmt = $pdo->prepare("SELECT shift_date, employee_id, new_status, corrected_checkin, corrected_checkout, reason, corrected_by_name FROM attendance_corrections WHERE shift_date BETWEEN ? AND ? ORDER BY id ASC");
+            $cStmt->execute([$startDate, $endDate]);
+            foreach ($cStmt->fetchAll() as $cr) {
+                $corrMap[$cr['shift_date'] . '|' . $cr['employee_id']] = $cr;
+            }
+        } catch (Exception $e) {}
+
         $shifts = [];
-        foreach ($grouped as $item) {
+        foreach ($grouped as $key => $item) {
             if ($item['checkInIso'] !== null) {
                 $inTs = strtotime($item['checkInIso']);
                 $outTs = $item['checkOutIso'] !== null ? strtotime($item['checkOutIso']) : time();
@@ -1281,6 +1381,25 @@ if (($uri === '/api/attendance/shift-logs' || $uri === '/attendance/shift-logs')
             }
             if ($item['checkOutIso'] === null && $item['shiftDate'] < date('Y-m-d')) {
                 $item['status'] = 'MISSED_CHECKOUT';
+            } elseif ($item['checkOutIso'] !== null && $item['durationMinutes'] > 0 && $item['durationMinutes'] < 240) {
+                $item['isHalfDay'] = true;
+                $item['status'] = 'HALF_DAY';
+            }
+            if (isset($holidayMap[$item['shiftDate']])) {
+                $item['isHoliday'] = true;
+                $item['holidayTitle'] = $holidayMap[$item['shiftDate']];
+            }
+            if (isset($corrMap[$key])) {
+                $corr = $corrMap[$key];
+                $item['status'] = $corr['new_status'];
+                $item['correctionReason'] = $corr['reason'];
+                $item['correctedBy'] = $corr['corrected_by_name'];
+                if (!empty($corr['corrected_checkin'])) {
+                    $item['checkInPretty'] = $corr['corrected_checkin'];
+                }
+                if (!empty($corr['corrected_checkout'])) {
+                    $item['checkOutPretty'] = $corr['corrected_checkout'];
+                }
             }
             $shifts[] = $item;
         }
@@ -1289,6 +1408,114 @@ if (($uri === '/api/attendance/shift-logs' || $uri === '/attendance/shift-logs')
         });
 
         echo json_encode(['success' => true, 'shifts' => array_values($shifts)]);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit();
+}
+
+// GET /api/hierarchy (State -> District -> Hub)
+if (($uri === '/api/hierarchy' || $uri === '/hierarchy') && $method === 'GET') {
+    try {
+        $rows = $pdo->query("SELECT COALESCE(state_name, 'Tamil Nadu') AS stateName, COALESCE(district_name, 'Tiruvannamalai') AS districtName, COALESCE(zone, 'North') AS hubName FROM stations GROUP BY stateName, districtName, hubName ORDER BY stateName, districtName, hubName")->fetchAll();
+        $states = [];
+        $districtsByState = [];
+        $hubsByDistrict = [];
+        foreach ($rows as $r) {
+            $st = $r['stateName'] ?: 'Tamil Nadu';
+            $dt = $r['districtName'] ?: 'Tiruvannamalai';
+            $hb = $r['hubName'] ?: 'North';
+            $states[$st] = true;
+            $districtsByState[$st][$dt] = true;
+            $hubsByDistrict[$dt][$hb] = true;
+        }
+        echo json_encode([
+            'success' => true,
+            'states' => array_keys($states),
+            'districtsByState' => array_map('array_keys', $districtsByState),
+            'hubsByDistrict' => array_map('array_keys', $hubsByDistrict),
+        ]);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit();
+}
+
+// GET / POST /api/attendance/holidays
+if (($uri === '/api/attendance/holidays' || $uri === '/attendance/holidays') && $method === 'GET') {
+    try {
+        $rows = $pdo->query("SELECT holiday_date AS holidayDate, title, state_name AS stateName FROM holidays ORDER BY holiday_date DESC")->fetchAll();
+        echo json_encode(['success' => true, 'holidays' => $rows]);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit();
+}
+
+if (($uri === '/api/attendance/holidays' || $uri === '/attendance/holidays') && $method === 'POST') {
+    $data = getJsonBody();
+    $hDate = trim($data['holidayDate'] ?? '');
+    $title = trim($data['title'] ?? '');
+    $state = trim($data['stateName'] ?? 'ALL');
+    if (empty($hDate) || empty($title)) {
+        http_response_code(400);
+        echo json_encode(['error' => 'holidayDate and title are required']);
+        exit();
+    }
+    try {
+        $stmt = $pdo->prepare("INSERT INTO holidays (holiday_date, title, state_name) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE title = VALUES(title), state_name = VALUES(state_name)");
+        $stmt->execute([$hDate, $title, $state]);
+        echo json_encode(['success' => true, 'message' => 'Holiday saved']);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit();
+}
+
+// POST /api/attendance/correct (Supervisor/Admin/HR manual attendance correction with audit trail)
+if (($uri === '/api/attendance/correct' || $uri === '/attendance/correct') && $method === 'POST') {
+    $data = getJsonBody();
+    $shiftDate = trim($data['shiftDate'] ?? '');
+    $empId = trim($data['employeeId'] ?? '');
+    $empName = trim($data['employeeName'] ?? '');
+    $stationId = trim($data['stationId'] ?? '');
+    $origStatus = trim($data['originalStatus'] ?? '');
+    $newStatus = strtoupper(trim($data['newStatus'] ?? 'PRESENT'));
+    $corrIn = trim($data['correctedCheckIn'] ?? '');
+    $corrOut = trim($data['correctedCheckOut'] ?? '');
+    $reason = trim($data['reason'] ?? '');
+    $byId = trim($data['correctedById'] ?? 'ADMIN');
+    $byName = trim($data['correctedByName'] ?? 'Supervisor');
+
+    if (empty($shiftDate) || empty($empId) || empty($reason)) {
+        http_response_code(400);
+        echo json_encode(['error' => 'shiftDate, employeeId, and reason are required']);
+        exit();
+    }
+    try {
+        $corrId = 'CORR-' . time() . '-' . rand(100, 999);
+        $stmt = $pdo->prepare("INSERT INTO attendance_corrections (correction_id, shift_date, employee_id, employee_name, station_id, original_status, new_status, corrected_checkin, corrected_checkout, reason, corrected_by_id, corrected_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt->execute([$corrId, $shiftDate, $empId, $empName, $stationId, $origStatus, $newStatus, $corrIn ?: null, $corrOut ?: null, $reason, $byId, $byName]);
+
+        logActivityNotification(
+            $pdo,
+            $byId,
+            $byName,
+            getCallerHrmsRole(),
+            'ALL',
+            $stationId,
+            $stationId,
+            'ATTENDANCE_CORRECTION',
+            'Attendance Corrected',
+            "$byName corrected $empName ($shiftDate) to $newStatus: $reason",
+            'INFO'
+        );
+
+        echo json_encode(['success' => true, 'correctionId' => $corrId]);
     } catch (PDOException $e) {
         http_response_code(500);
         echo json_encode(['error' => $e->getMessage()]);
@@ -1716,17 +1943,150 @@ if (($uri === '/api/attendance/location-ping' || $uri === '/attendance/location-
 // GET /api/attendance/location-logs
 if ((strpos($uri, '/api/attendance/location-logs') === 0 || strpos($uri, '/attendance/location-logs') === 0) && $method === 'GET') {
     $empId = trim($_GET['employeeId'] ?? '');
+    $zoneFilter = trim($_GET['zone'] ?? '');
+    $dateFilter = trim($_GET['date'] ?? '');
     try {
-        $sql = "SELECT id, employee_id AS employeeId, employee_name AS employeeName, station_id AS stationId, zone, latitude, longitude, event_type AS eventType, logged_time AS loggedTime FROM operator_location_logs";
+        $sql = "SELECT id, employee_id AS employeeId, employee_name AS employeeName, station_id AS stationId, zone, latitude, longitude, event_type AS eventType, logged_time AS loggedTime, DATE(created_at) AS logDate FROM operator_location_logs WHERE 1=1";
         $params = [];
         if (!empty($empId)) {
-            $sql .= " WHERE employee_id = ?";
+            $sql .= " AND employee_id = ?";
             $params[] = $empId;
         }
-        $sql .= " ORDER BY id DESC LIMIT 100";
+        if (!empty($zoneFilter) && strtoupper($zoneFilter) !== 'ALL') {
+            $sql .= " AND zone = ?";
+            $params[] = $zoneFilter;
+        }
+        if (!empty($dateFilter)) {
+            $sql .= " AND DATE(created_at) = ?";
+            $params[] = $dateFilter;
+        }
+        $sql .= " ORDER BY id ASC LIMIT 500";
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
-        echo json_encode(['success' => true, 'logs' => $stmt->fetchAll()]);
+        $logsAsc = $stmt->fetchAll();
+
+        $distanceByEmp = [];
+        $prevByEmp = [];
+        foreach ($logsAsc as $row) {
+            $eid = $row['employeeId'];
+            $lat = (float) $row['latitude'];
+            $lon = (float) $row['longitude'];
+            if (!isset($distanceByEmp[$eid])) {
+                $distanceByEmp[$eid] = 0.0;
+            }
+            if (isset($prevByEmp[$eid])) {
+                $pLat = deg2rad($prevByEmp[$eid]['lat']);
+                $pLon = deg2rad($prevByEmp[$eid]['lon']);
+                $cLat = deg2rad($lat);
+                $cLon = deg2rad($lon);
+                $dLat = $cLat - $pLat;
+                $dLon = $cLon - $pLon;
+                $a = sin($dLat / 2) * sin($dLat / 2) + cos($pLat) * cos($cLat) * sin($dLon / 2) * sin($dLon / 2);
+                $distKm = 6371.0 * 2 * atan2(sqrt($a), sqrt(1 - $a));
+                if ($distKm >= 0.01 && $distKm < 200) {
+                    $distanceByEmp[$eid] += $distKm;
+                }
+            }
+            $prevByEmp[$eid] = ['lat' => $lat, 'lon' => $lon];
+        }
+        foreach ($distanceByEmp as $k => $v) {
+            $distanceByEmp[$k] = round($v, 2);
+        }
+
+        $logsDesc = array_reverse($logsAsc);
+        echo json_encode([
+            'success' => true,
+            'logs' => array_slice($logsDesc, 0, 150),
+            'distanceKmByEmployee' => $distanceByEmp,
+        ]);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit();
+}
+
+// POST /api/attendance/gps-alert (GPS off or out-of-area alert)
+if (($uri === '/api/attendance/gps-alert' || $uri === '/attendance/gps-alert') && $method === 'POST') {
+    $data = getJsonBody();
+    $empId = trim($data['employeeId'] ?? '');
+    $empName = trim($data['employeeName'] ?? '');
+    $stationId = trim($data['stationId'] ?? '');
+    $zone = trim($data['zone'] ?? 'North');
+    $alertType = strtoupper(trim($data['alertType'] ?? 'GPS_OFF'));
+    $details = trim($data['details'] ?? 'Location services disabled during active shift.');
+    try {
+        logActivityNotification(
+            $pdo,
+            $empId,
+            $empName,
+            'employee',
+            $zone,
+            $stationId,
+            $stationId,
+            'GPS_ALERT',
+            $alertType === 'OUT_OF_AREA' ? 'Out of Assigned Area' : 'GPS Switched Off',
+            "$empName ($stationId): $details",
+            'ALERT'
+        );
+        echo json_encode(['success' => true]);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit();
+}
+
+// POST /api/notifications/fcm-register
+if (($uri === '/api/notifications/fcm-register' || $uri === '/notifications/fcm-register') && $method === 'POST') {
+    $data = getJsonBody();
+    $empId = trim($data['employeeId'] ?? '');
+    $token = trim($data['fcmToken'] ?? '');
+    $platform = trim($data['platform'] ?? 'android');
+    if (empty($empId) || empty($token)) {
+        http_response_code(400);
+        echo json_encode(['error' => 'employeeId and fcmToken are required']);
+        exit();
+    }
+    try {
+        $pdo->exec("CREATE TABLE IF NOT EXISTS fcm_tokens (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            employee_id VARCHAR(50) UNIQUE NOT NULL,
+            fcm_token TEXT NOT NULL,
+            platform VARCHAR(30) DEFAULT 'android',
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        )");
+        $stmt = $pdo->prepare("INSERT INTO fcm_tokens (employee_id, fcm_token, platform) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE fcm_token = VALUES(fcm_token), platform = VALUES(platform)");
+        $stmt->execute([$empId, $token, $platform]);
+        echo json_encode(['success' => true]);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit();
+}
+
+// GET /api/reports/export (Excel-compatible CSV download)
+if ((strpos($uri, '/api/reports/export') === 0 || strpos($uri, '/reports/export') === 0) && $method === 'GET') {
+    $type = strtolower(trim($_GET['type'] ?? 'fleet'));
+    try {
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="kvm_wfm_' . $type . '_' . date('Ymd') . '.csv"');
+        $out = fopen('php://output', 'w');
+        if ($type === 'fleet') {
+            fputcsv($out, ['Station ID', 'Station Name', 'Machine Code', 'State', 'District', 'Hub', 'Operator', 'Present', 'Bottles Received', 'Bottles Packed', 'Crates Packed', 'Last Updated']);
+            $rows = $pdo->query("SELECT station_id, station_name, machine_code, COALESCE(state_name,'Tamil Nadu'), COALESCE(district_name,'Tiruvannamalai'), COALESCE(zone,'North'), employee_name, is_present, today_bottles_received, today_bottles_packed, today_crates_packed, last_updated_time FROM stations ORDER BY id ASC")->fetchAll(PDO::FETCH_NUM);
+            foreach ($rows as $r) {
+                fputcsv($out, $r);
+            }
+        } else {
+            fputcsv($out, ['Log ID', 'Station ID', 'Employee ID', 'Employee Name', 'Entry Type', 'Bottles', 'Crates', 'Details', 'Timestamp']);
+            $rows = $pdo->query("SELECT log_id, station_id, employee_id, employee_name, entry_type, bottle_count, crate_count, vehicle_or_driver, timestamp FROM duty_logs ORDER BY id DESC LIMIT 500")->fetchAll(PDO::FETCH_NUM);
+            foreach ($rows as $r) {
+                fputcsv($out, $r);
+            }
+        }
+        fclose($out);
     } catch (PDOException $e) {
         http_response_code(500);
         echo json_encode(['error' => $e->getMessage()]);

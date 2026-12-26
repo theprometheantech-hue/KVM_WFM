@@ -12,6 +12,7 @@ import '../../data/services/tracker_service.dart';
 import '../../data/services/api_service.dart';
 import 'gate_pass_history_screen.dart';
 import 'admin_staff_management_screen.dart';
+import 'live_route_tracking_screen.dart';
 import 'cash_reconciliation_screen.dart';
 import 'location_details_modal.dart';
 import 'credentials_success_dialog.dart';
@@ -35,6 +36,8 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
   String _filter = 'All';
+  String _selectedState = 'All';
+  String _selectedDistrict = 'All';
   String _selectedZone = 'All';
   Timer? _autoRefreshTimer;
 
@@ -2249,13 +2252,22 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
   @override
   Widget build(BuildContext context) {
     final baseStations = tracker.visibleStations;
-    final availableFilterHubs = tracker.isSupervisorRestricted ? tracker.supervisorHubs : tracker.hubNames;
+    final availableStates = tracker.stateNames;
+    final effectiveState = (_selectedState == 'All' || availableStates.contains(_selectedState)) ? _selectedState : 'All';
+    final availableDistricts = tracker.districtsForState(effectiveState);
+    final effectiveDistrict = (_selectedDistrict == 'All' || availableDistricts.contains(_selectedDistrict)) ? _selectedDistrict : 'All';
+    final availableFilterHubs = tracker.isSupervisorRestricted
+        ? tracker.supervisorHubs
+        : tracker.hubsForDistrict(effectiveState, effectiveDistrict);
     final effectiveZone = (_selectedZone == 'All' || availableFilterHubs.any((h) => h.toLowerCase() == _selectedZone.toLowerCase()))
         ? _selectedZone
         : 'All';
-    final stations = effectiveZone != 'All'
-        ? baseStations.where((s) => s.zone.toLowerCase() == effectiveZone.toLowerCase()).toList()
-        : baseStations;
+    final stations = baseStations.where((s) {
+      if (effectiveState != 'All' && s.stateName.toLowerCase() != effectiveState.toLowerCase()) return false;
+      if (effectiveDistrict != 'All' && s.districtName.toLowerCase() != effectiveDistrict.toLowerCase()) return false;
+      if (effectiveZone != 'All' && s.zone.toLowerCase() != effectiveZone.toLowerCase()) return false;
+      return true;
+    }).toList();
     final totalPresent = stations.where((s) => s.isPresent).length;
     final totalReceived = stations.fold<int>(0, (sum, s) => sum + s.todayBottlesReceived);
     final totalPacked = stations.fold<int>(0, (sum, s) => sum + s.todayBottlesPacked);
@@ -2301,6 +2313,14 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.map_rounded, color: AppColors.primary),
+            tooltip: 'Live Route & Exports',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const LiveRouteTrackingScreen()),
+            ),
+          ),
           const Center(
             child: Padding(
               padding: EdgeInsets.only(top: 10, bottom: 10, right: 6),
@@ -3046,6 +3066,59 @@ class _SupervisorMonitorScreenState extends State<SupervisorMonitorScreen> {
                         ],
                       ),
                     ),
+                    if (!tracker.isSupervisorRestricted && (availableStates.length > 1 || availableDistricts.length > 1)) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              value: effectiveState,
+                              isDense: true,
+                              decoration: InputDecoration(
+                                labelText: 'State',
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                              ),
+                              items: ['All', ...availableStates]
+                                  .map((st) => DropdownMenuItem(value: st, child: Text(st == 'All' ? 'All States' : st, style: const TextStyle(fontSize: 12))))
+                                  .toList(),
+                              onChanged: (val) {
+                                if (val != null) {
+                                  setState(() {
+                                    _selectedState = val;
+                                    _selectedDistrict = 'All';
+                                    _selectedZone = 'All';
+                                  });
+                                }
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              value: effectiveDistrict,
+                              isDense: true,
+                              decoration: InputDecoration(
+                                labelText: 'District',
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                              ),
+                              items: ['All', ...availableDistricts]
+                                  .map((dt) => DropdownMenuItem(value: dt, child: Text(dt == 'All' ? 'All Districts' : dt, style: const TextStyle(fontSize: 12))))
+                                  .toList(),
+                              onChanged: (val) {
+                                if (val != null) {
+                                  setState(() {
+                                    _selectedDistrict = val;
+                                    _selectedZone = 'All';
+                                  });
+                                }
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                     if (!tracker.isSupervisorRestricted || availableFilterHubs.length > 1) ...[
                       const SizedBox(height: 8),
                       SingleChildScrollView(

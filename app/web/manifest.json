@@ -1,6 +1,6 @@
 {
-    "name": "kvm_wfm_app",
-    "short_name": "kvm_wfm_app",
+    "name": "Smart WFM",
+    "short_name": "Smart WFM",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

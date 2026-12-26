@@ -176,6 +176,8 @@ Future<void> showAddEmployeeSheet({
                                 DropdownMenuItem(value: 'employee', child: Text('Employee (Field Operator)')),
                                 DropdownMenuItem(value: 'supervisor', child: Text('Supervisor (Zonal Oversight)')),
                                 DropdownMenuItem(value: 'manager', child: Text('Manager (Full HRMS Control)')),
+                                DropdownMenuItem(value: 'hr', child: Text('HR (Attendance & Leave)')),
+                                DropdownMenuItem(value: 'accounts', child: Text('Accounts (Cash & Audit)')),
                               ],
                         onChanged: isSaving
                             ? null
@@ -228,7 +230,7 @@ Future<void> showAddEmployeeSheet({
                               ),
                           ],
                         ),
-                      ] else if (selectedRole == 'manager') ...[
+                      ] else if (selectedRole == 'manager' || selectedRole == 'hr' || selectedRole == 'accounts') ...[
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
@@ -236,9 +238,13 @@ Future<void> showAddEmployeeSheet({
                             borderRadius: BorderRadius.circular(8),
                             border: Border.all(color: Colors.indigo.shade200),
                           ),
-                          child: const Text(
-                            'Manager oversees all operational Hubs / Areas and Supervisors.',
-                            style: TextStyle(fontSize: 12, color: Colors.indigo, fontWeight: FontWeight.w600),
+                          child: Text(
+                            selectedRole == 'hr'
+                                ? 'HR oversees employee onboarding, attendance, and leave approvals across all hubs.'
+                                : (selectedRole == 'accounts'
+                                    ? 'Accounts oversees cash reconciliation, audits, and financial ledgers across all hubs.'
+                                    : 'Manager oversees all operational Hubs / Areas and Supervisors.'),
+                            style: const TextStyle(fontSize: 12, color: Colors.indigo, fontWeight: FontWeight.w600),
                           ),
                         ),
                       ] else ...[
@@ -449,11 +455,13 @@ Future<void> showAddEmployeeSheet({
                                     assignedStationId: selectedRole == 'employee' ? selectedStationId : '',
                                     assignedStationName: selectedRole == 'supervisor'
                                         ? 'Hubs: $multiHubString'
-                                        : (selectedRole == 'manager' ? 'All Hubs (Manager)' : targetStationName),
+                                        : ((selectedRole == 'manager' || selectedRole == 'hr' || selectedRole == 'accounts')
+                                            ? 'All Hubs (${selectedRole.toUpperCase()})'
+                                            : targetStationName),
                                     machineCode: selectedRole == 'employee' ? targetMachineCode : '',
                                     address: targetAddress,
                                     role: selectedRole,
-                                    assignedZone: selectedRole == 'manager'
+                                    assignedZone: (selectedRole == 'manager' || selectedRole == 'hr' || selectedRole == 'accounts')
                                         ? 'ALL'
                                         : (selectedRole == 'supervisor' ? multiHubString : selectedStation.zone),
                                   );
@@ -480,11 +488,13 @@ Future<void> showAddEmployeeSheet({
                                     assignedStationId: selectedRole == 'employee' ? selectedStationId : '',
                                     assignedStationName: selectedRole == 'supervisor'
                                         ? 'Hubs: $multiHubString'
-                                        : (selectedRole == 'manager' ? 'All Hubs (Manager)' : targetStationName),
+                                        : ((selectedRole == 'manager' || selectedRole == 'hr' || selectedRole == 'accounts')
+                                            ? 'All Hubs (${selectedRole.toUpperCase()})'
+                                            : targetStationName),
                                     machineCode: selectedRole == 'employee' ? targetMachineCode : '',
                                     address: targetAddress,
                                     role: selectedRole,
-                                    assignedZone: selectedRole == 'manager'
+                                    assignedZone: (selectedRole == 'manager' || selectedRole == 'hr' || selectedRole == 'accounts')
                                         ? 'ALL'
                                         : (selectedRole == 'supervisor' ? multiHubString : selectedStation.zone),
                                     serverEmployeeId: serverEmpId,

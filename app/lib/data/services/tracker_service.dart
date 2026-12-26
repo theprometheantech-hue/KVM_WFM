@@ -81,7 +81,11 @@ class TrackerService extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       final effectiveHrmsRole = (hrmsRole != null && hrmsRole.isNotEmpty) ? hrmsRole : (role == 'supervisor' ? 'supervisor' : 'employee');
       final effectiveHrmsZone = (hrmsZone != null && hrmsZone.isNotEmpty) ? hrmsZone : 'ALL';
-      final effectiveUiRole = (effectiveHrmsRole == 'admin' || effectiveHrmsRole == 'manager' || effectiveHrmsRole == 'supervisor')
+      final effectiveUiRole = (effectiveHrmsRole == 'admin' ||
+              effectiveHrmsRole == 'manager' ||
+              effectiveHrmsRole == 'supervisor' ||
+              effectiveHrmsRole == 'hr' ||
+              effectiveHrmsRole == 'accounts')
           ? 'supervisor'
           : role;
 
@@ -307,6 +311,21 @@ class TrackerService extends ChangeNotifier {
               cashPaidToCustomer: (item['cashPaidToCustomer'] as num?)?.toDouble() ?? 0.0,
               bottlesCollected: item['bottlesCollected'] ?? 0,
             );
+            break;
+          case 'ATTENDANCE':
+            final attRes = await ApiService.sendAttendanceWithResult(
+              employeeId: item['employeeId'] ?? '',
+              employeeName: item['employeeName'] ?? '',
+              stationId: item['stationId'] ?? '',
+              isPresent: item['isPresent'] == true,
+              statusOverride: item['statusOverride'],
+              latitude: (item['latitude'] as num?)?.toDouble(),
+              longitude: (item['longitude'] as num?)?.toDouble(),
+              locationName: item['locationName'],
+              selfieBase64: item['selfieBase64'],
+              bypassGeofence: true,
+            );
+            ok = attRes['success'] == true || attRes['geofenceBlocked'] == true;
             break;
         }
         if (!ok) remaining.add(raw);
@@ -551,9 +570,43 @@ class TrackerService extends ChangeNotifier {
   }
 
   String currentRole = 'supervisor';
-  String currentHrmsRole = 'admin'; // 'admin' | 'manager' | 'supervisor' | 'employee'
+  String currentHrmsRole = 'admin'; // 'admin' | 'manager' | 'hr' | 'accounts' | 'supervisor' | 'employee'
   String currentHrmsZone = 'ALL'; // 'North' | 'South' | 'East' | 'West' | 'ALL'
   bool get isSupervisorRestricted => currentHrmsRole == 'supervisor';
+  bool get isHrOrAccounts => currentHrmsRole == 'hr' || currentHrmsRole == 'accounts';
+
+  List<String> get stateNames {
+    final list = <String>[];
+    for (final s in stations) {
+      if (s.stateName.trim().isNotEmpty && !list.contains(s.stateName.trim())) {
+        list.add(s.stateName.trim());
+      }
+    }
+    return list.isNotEmpty ? list : ['Tamil Nadu'];
+  }
+
+  List<String> districtsForState(String? state) {
+    final list = <String>[];
+    for (final s in stations) {
+      if (state != null && state != 'All' && s.stateName != state) continue;
+      if (s.districtName.trim().isNotEmpty && !list.contains(s.districtName.trim())) {
+        list.add(s.districtName.trim());
+      }
+    }
+    return list.isNotEmpty ? list : ['Tiruvannamalai'];
+  }
+
+  List<String> hubsForDistrict(String? state, String? district) {
+    final list = <String>[];
+    for (final s in stations) {
+      if (state != null && state != 'All' && s.stateName != state) continue;
+      if (district != null && district != 'All' && s.districtName != district) continue;
+      if (s.zone.trim().isNotEmpty && !list.contains(s.zone.trim())) {
+        list.add(s.zone.trim());
+      }
+    }
+    return list.isNotEmpty ? list : hubNames;
+  }
   List<String> get supervisorHubs {
     return currentHrmsZone
         .split(',')
@@ -1135,12 +1188,14 @@ class TrackerService extends ChangeNotifier {
     }
   }
 
-  Future<void> checkInEmployeeWithLocation({
+  Future<Map<String, dynamic>> checkInEmployeeWithLocation({
     required bool isPresent,
     String? statusOverride,
     double? latitude,
     double? longitude,
     String? address,
+    String? selfieBase64,
+    bool bypassGeofence = false,
   }) async {
     final idx = stations.indexWhere((s) => s.stationId == activeStationId);
     if (idx != -1) {
@@ -1151,6 +1206,38 @@ class TrackerService extends ChangeNotifier {
       final prettyIst = '${hh.toString().padLeft(2, '0')}:${nowIst.minute.toString().padLeft(2, '0')} $ampm IST';
       final isAuto12h = statusOverride == 'AUTO_CHECKOUT_12H';
       final isAutoGeo = statusOverride == 'AUTO_GEOFENCE_1KM';
+
+      final res = await ApiService.sendAttendanceWithResult(
+        employeeId: activeEmployeeId.isNotEmpty ? activeEmployeeId : current.employeeId,
+        employeeName: activeEmployeeName.isNotEmpty ? activeEmployeeName : current.employeeName,
+        stationId: current.stationId,
+        isPresent: isPresent,
+        statusOverride: statusOverride,
+        latitude: latitude,
+        longitude: longitude,
+        locationName: address ?? current.stationName,
+        selfieBase64: selfieBase64,
+        bypassGeofence: bypassGeofence,
+      );
+
+      if (res['geofenceBlocked'] == true) {
+        return res;
+      }
+
+      if (res['offline'] == true) {
+        await _enqueueOfflineAction({
+          'type': 'ATTENDANCE',
+          'employeeId': activeEmployeeId.isNotEmpty ? activeEmployeeId : current.employeeId,
+          'employeeName': activeEmployeeName.isNotEmpty ? activeEmployeeName : current.employeeName,
+          'stationId': current.stationId,
+          'isPresent': isPresent,
+          'statusOverride': statusOverride,
+          'latitude': latitude,
+          'longitude': longitude,
+          'locationName': address ?? current.stationName,
+          'selfieBase64': selfieBase64,
+        });
+      }
 
       stations[idx] = current.copyWith(
         isPresent: isPresent,
@@ -1177,17 +1264,9 @@ class TrackerService extends ChangeNotifier {
         }
       } catch (_) {}
 
-      await ApiService.sendAttendance(
-        employeeId: activeEmployeeId.isNotEmpty ? activeEmployeeId : current.employeeId,
-        employeeName: activeEmployeeName.isNotEmpty ? activeEmployeeName : current.employeeName,
-        stationId: current.stationId,
-        isPresent: isPresent,
-        statusOverride: statusOverride,
-        latitude: latitude,
-        longitude: longitude,
-        locationName: address ?? current.stationName,
-      );
+      return res;
     }
+    return {'success': false, 'error': 'Active station not found'};
   }
 
   /// Checks if the active employee shift exceeded 12 hours without manual checkout.

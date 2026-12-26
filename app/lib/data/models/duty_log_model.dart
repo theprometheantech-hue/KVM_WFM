@@ -2,7 +2,12 @@ class StationDutyLog {
   final String stationId;
   final String stationName;
   final String machineCode;
-  final String zone; // 'North' | 'South' | 'East' | 'West'
+  final String stateName;
+  final String districtName;
+  final String zone; // Hub / Area
+  final int geofenceRadiusM;
+  final double? stationLatitude;
+  final double? stationLongitude;
   final String employeeName;
   final String employeeId;
   final bool isPresent;
@@ -30,7 +35,12 @@ class StationDutyLog {
     required this.stationId,
     required this.stationName,
     required this.machineCode,
+    this.stateName = 'Tamil Nadu',
+    this.districtName = 'Tiruvannamalai',
     this.zone = 'North',
+    this.geofenceRadiusM = 500,
+    this.stationLatitude,
+    this.stationLongitude,
     required this.employeeName,
     required this.employeeId,
     required this.isPresent,
@@ -58,7 +68,12 @@ class StationDutyLog {
   StationDutyLog copyWith({
     String? stationName,
     String? machineCode,
+    String? stateName,
+    String? districtName,
     String? zone,
+    int? geofenceRadiusM,
+    double? stationLatitude,
+    double? stationLongitude,
     String? employeeName,
     String? employeeId,
     bool? isPresent,
@@ -86,7 +101,12 @@ class StationDutyLog {
       stationId: stationId,
       stationName: stationName ?? this.stationName,
       machineCode: machineCode ?? this.machineCode,
+      stateName: stateName ?? this.stateName,
+      districtName: districtName ?? this.districtName,
       zone: zone ?? this.zone,
+      geofenceRadiusM: geofenceRadiusM ?? this.geofenceRadiusM,
+      stationLatitude: stationLatitude ?? this.stationLatitude,
+      stationLongitude: stationLongitude ?? this.stationLongitude,
       employeeName: employeeName ?? this.employeeName,
       employeeId: employeeId ?? this.employeeId,
       isPresent: isPresent ?? this.isPresent,

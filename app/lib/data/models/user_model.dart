@@ -2,6 +2,8 @@ enum UserRole {
   superAdmin,
   admin,
   manager,
+  hr,
+  accounts,
   supervisor,
   machineOperator,
   employee,
@@ -16,6 +18,10 @@ extension UserRoleExtension on UserRole {
         return 'Admin';
       case UserRole.manager:
         return 'Manager';
+      case UserRole.hr:
+        return 'HR';
+      case UserRole.accounts:
+        return 'Accounts';
       case UserRole.supervisor:
         return 'Supervisor';
       case UserRole.machineOperator:
@@ -34,6 +40,10 @@ extension UserRoleExtension on UserRole {
         return UserRole.admin;
       case 'manager':
         return UserRole.manager;
+      case 'hr':
+        return UserRole.hr;
+      case 'accounts':
+        return UserRole.accounts;
       case 'supervisor':
         return UserRole.supervisor;
       case 'operator':

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
@@ -140,20 +141,64 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> with WidgetsBin
     }
 
     setState(() => _isLocating = true);
+    String? selfieBase64;
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.camera,
+        preferredCameraDevice: CameraDevice.front,
+        imageQuality: 45,
+        maxWidth: 480,
+      );
+      if (picked != null) {
+        final bytes = await picked.readAsBytes();
+        selfieBase64 = base64Encode(bytes);
+      }
+    } catch (_) {
+      // Camera unavailable (e.g. web desktop); proceed with GPS verification
+    }
+
     final pos = await _captureCurrentLocation();
-    await tracker.checkInEmployeeWithLocation(
+    final res = await tracker.checkInEmployeeWithLocation(
       isPresent: true,
       latitude: pos?.latitude,
       longitude: pos?.longitude,
       address: tracker.activeStation.stationName,
+      selfieBase64: selfieBase64,
     );
     if (mounted) {
       setState(() => _isLocating = false);
+      if (res['geofenceBlocked'] == true) {
+        await showDialog<void>(
+          context: context,
+          builder: (gCtx) => AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            title: const Row(
+              children: [
+                Icon(Icons.location_off_rounded, color: AppColors.error),
+                SizedBox(width: 8),
+                Expanded(child: Text('Outside Station Geofence', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+              ],
+            ),
+            content: Text(
+              '${res['error'] ?? 'You are outside the allowed station radius.'}\nPlease move closer to ${tracker.activeStation.stationName} and try again.',
+              style: const TextStyle(fontSize: 13),
+            ),
+            actions: [
+              ElevatedButton(
+                onPressed: () => Navigator.pop(gCtx),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
       final gpsNote = pos != null ? ' • GPS Verified' : '';
+      final selfieNote = selfieBase64 != null ? ' • Selfie' : '';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Shift Check-In confirmed at ${tracker.activeStation.lastCheckinAt ?? 'now'} (${tracker.activeStation.stationName}$gpsNote).',
+            'Shift Check-In confirmed at ${tracker.activeStation.lastCheckinAt ?? 'now'} (${tracker.activeStation.stationName}$gpsNote$selfieNote).',
           ),
           backgroundColor: AppColors.success,
         ),
@@ -248,6 +293,14 @@ class _EmployeeDutyScreenState extends State<EmployeeDutyScreen> with WidgetsBin
             latitude: pos.latitude,
             longitude: pos.longitude,
             eventType: 'PING',
+          );
+        } else {
+          await ApiService.reportGpsAlert(
+            employeeId: tracker.activeEmployeeId,
+            employeeName: tracker.activeEmployeeName,
+            stationId: tracker.activeStation.stationId,
+            zone: tracker.activeStation.zone,
+            alertType: 'GPS_OFF',
           );
         }
       }

@@ -1,4 +1,4 @@
-# KVM Workforce Management (KVM_WFM)
+# Smart WFM (KVM_WFM)
 
 An enterprise Workforce Management & Reverse Vending Machine (RVM) Fleet Tracking ecosystem built for live field operations.
 
@@ -59,4 +59,4 @@ flutter build web --release --no-tree-shake-icons
 ---
 
 ## 📄 License
-Proprietary — Developed for KVM Workforce Management Operations.
+Proprietary — Developed for Smart WFM Operations.

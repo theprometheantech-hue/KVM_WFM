@@ -216,7 +216,7 @@ class ApiService {
     }
   }
 
-  static Future<bool> sendAttendance({
+  static Future<Map<String, dynamic>> sendAttendanceWithResult({
     required String employeeId,
     required String employeeName,
     required String stationId,
@@ -225,6 +225,8 @@ class ApiService {
     double? latitude,
     double? longitude,
     String? locationName,
+    String? selfieBase64,
+    bool bypassGeofence = false,
   }) async {
     try {
       final response = await http.post(
@@ -238,15 +240,46 @@ class ApiService {
           'latitude': latitude,
           'longitude': longitude,
           'locationName': locationName,
+          if (selfieBase64 != null && selfieBase64.isNotEmpty) 'selfieBase64': selfieBase64,
+          if (bypassGeofence) 'bypassGeofence': true,
           'timestamp': DateTime.now().toIso8601String(),
         }),
-      ).timeout(const Duration(seconds: 10));
+      ).timeout(const Duration(seconds: 12));
 
-      return response.statusCode == 200 || response.statusCode == 201;
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return {'success': true, ...Map<String, dynamic>.from(decoded)};
+      }
+      return {
+        'success': false,
+        ...Map<String, dynamic>.from(decoded),
+      };
     } catch (e) {
-      // Graceful offline fallback
-      return false;
+      return {'success': false, 'offline': true, 'error': e.toString()};
     }
+  }
+
+  static Future<bool> sendAttendance({
+    required String employeeId,
+    required String employeeName,
+    required String stationId,
+    required bool isPresent,
+    String? statusOverride,
+    double? latitude,
+    double? longitude,
+    String? locationName,
+  }) async {
+    final res = await sendAttendanceWithResult(
+      employeeId: employeeId,
+      employeeName: employeeName,
+      stationId: stationId,
+      isPresent: isPresent,
+      statusOverride: statusOverride,
+      latitude: latitude,
+      longitude: longitude,
+      locationName: locationName,
+    );
+    return res['success'] == true;
   }
 
   // 2. Post Inflow: Customer Bottles Received to Cloud DB
@@ -324,7 +357,12 @@ class ApiService {
             stationId: json['machineId'] ?? 'STN-001',
             stationName: json['locationName'] ?? 'Station',
             machineCode: json['machineCode'] ?? json['machineId'] ?? 'MCH-001',
+            stateName: (json['stateName'] ?? 'Tamil Nadu').toString(),
+            districtName: (json['districtName'] ?? 'Tiruvannamalai').toString(),
             zone: (json['zone'] ?? 'North').toString(),
+            geofenceRadiusM: (json['geofenceRadiusM'] as num?)?.toInt() ?? 500,
+            stationLatitude: json['stationLatitude'] != null ? (json['stationLatitude'] as num).toDouble() : null,
+            stationLongitude: json['stationLongitude'] != null ? (json['stationLongitude'] as num).toDouble() : null,
             employeeName: json['assignedOperator'] ?? 'Unassigned',
             employeeId: json['employeeId'] ?? '',
             isPresent: json['isStaffPresent'] ?? false,
@@ -1108,5 +1146,148 @@ class ApiService {
       return {'success': false, 'error': e.toString()};
     }
   }
+
+  static Future<Map<String, dynamic>?> fetchHierarchy() async {
+    try {
+      final response = await http.get(Uri.parse('$baseUrl/hierarchy')).timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data['success'] == true) return Map<String, dynamic>.from(data);
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> fetchHolidays() async {
+    try {
+      final response = await http.get(Uri.parse('$baseUrl/attendance/holidays')).timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data['success'] == true && data['holidays'] != null) {
+          return List<Map<String, dynamic>>.from(data['holidays']);
+        }
+      }
+      return [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<bool> saveHoliday({
+    required String holidayDate,
+    required String title,
+    String stateName = 'ALL',
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/attendance/holidays'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'holidayDate': holidayDate,
+          'title': title,
+          'stateName': stateName,
+        }),
+      ).timeout(const Duration(seconds: 10));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<Map<String, dynamic>> correctAttendance({
+    required String shiftDate,
+    required String employeeId,
+    required String employeeName,
+    required String stationId,
+    required String originalStatus,
+    required String newStatus,
+    String? correctedCheckIn,
+    String? correctedCheckOut,
+    required String reason,
+    required String correctedById,
+    required String correctedByName,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/attendance/correct'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'shiftDate': shiftDate,
+          'employeeId': employeeId,
+          'employeeName': employeeName,
+          'stationId': stationId,
+          'originalStatus': originalStatus,
+          'newStatus': newStatus,
+          if (correctedCheckIn != null && correctedCheckIn.isNotEmpty) 'correctedCheckIn': correctedCheckIn,
+          if (correctedCheckOut != null && correctedCheckOut.isNotEmpty) 'correctedCheckOut': correctedCheckOut,
+          'reason': reason,
+          'correctedById': correctedById,
+          'correctedByName': correctedByName,
+        }),
+      ).timeout(const Duration(seconds: 10));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 && data['success'] == true) {
+        return {'success': true, ...Map<String, dynamic>.from(data)};
+      }
+      return {'success': false, 'error': data['error'] ?? 'Correction failed'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>?> fetchRouteLogs({
+    String? employeeId,
+    String? zone,
+    String? date,
+  }) async {
+    try {
+      final query = <String, String>{};
+      if (employeeId != null && employeeId.isNotEmpty) query['employeeId'] = employeeId;
+      if (zone != null && zone.isNotEmpty && zone.toUpperCase() != 'ALL') query['zone'] = zone;
+      if (date != null && date.isNotEmpty) query['date'] = date;
+      final uri = Uri.parse('$baseUrl/attendance/location-logs').replace(queryParameters: query.isEmpty ? null : query);
+      final response = await http.get(uri).timeout(const Duration(seconds: 12));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data['success'] == true) {
+          return Map<String, dynamic>.from(data);
+        }
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<bool> reportGpsAlert({
+    required String employeeId,
+    required String employeeName,
+    required String stationId,
+    required String zone,
+    String alertType = 'GPS_OFF',
+    String details = 'Location services disabled during active shift.',
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/attendance/gps-alert'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'employeeId': employeeId,
+          'employeeName': employeeName,
+          'stationId': stationId,
+          'zone': zone,
+          'alertType': alertType,
+          'details': details,
+        }),
+      ).timeout(const Duration(seconds: 10));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static String exportReportUrl(String type) => '$baseUrl/reports/export?type=$type';
 }
 

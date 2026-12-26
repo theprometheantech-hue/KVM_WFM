@@ -1,19 +1,19 @@
-/// Central Bilingual Translation Dictionary for KVM Workforce Tracker
+/// Central Bilingual Translation Dictionary for Smart WFM
 /// Supports English ('en') and Tamil ('ta')
 class AppStrings {
   static const Map<String, Map<String, String>> _translations = {
     // App & Navigation
     'app_title': {
-      'en': 'KVM Workforce Tracker',
-      'ta': 'கேவிஎம் பணிப்பாய்வு டிராக்கர்',
+      'en': 'Smart WFM',
+      'ta': 'Smart WFM',
     },
     'admin_monitor_title': {
       'en': 'Admin / Supervisor Fleet Monitor',
       'ta': 'நிர்வாக / மண்டல கண்காணிப்பு',
     },
     'employee_duty_title': {
-      'en': 'KVM Machine Station Operator',
-      'ta': 'கேவிஎம் நிலைய பணி',
+      'en': 'Smart WFM Station Operator',
+      'ta': 'Smart WFM நிலைய பணி',
     },
     'staff_management_title': {
       'en': 'Staff Management & Provisioning',

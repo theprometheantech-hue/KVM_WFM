@@ -151,6 +151,11 @@ class _ShiftAttendanceScreenState extends State<ShiftAttendanceScreen> {
         ),
         actions: [
           IconButton(
+            icon: const Icon(Icons.event_note_rounded),
+            tooltip: 'Holiday Calendar',
+            onPressed: _showHolidaysSheet,
+          ),
+          IconButton(
             icon: const Icon(Icons.download_rounded),
             tooltip: 'Export CSV',
             onPressed: rows.isEmpty ? null : _exportCsv,
@@ -323,9 +328,18 @@ class _ShiftAttendanceScreenState extends State<ShiftAttendanceScreen> {
     } else if (status == 'MISSED_CHECKOUT') {
       statusColor = AppColors.error;
       statusLabel = 'MISSED CHECK-OUT';
+    } else if (status == 'HALF_DAY') {
+      statusColor = Colors.amber.shade800;
+      statusLabel = 'HALF DAY';
+    } else if (status == 'ABSENT') {
+      statusColor = AppColors.error;
+      statusLabel = 'ABSENT';
+    } else if (status == 'PRESENT') {
+      statusColor = AppColors.success;
+      statusLabel = 'PRESENT';
     } else {
       statusColor = Colors.blueGrey;
-      statusLabel = 'COMPLETED';
+      statusLabel = status.isNotEmpty ? status : 'COMPLETED';
     }
 
     return Card(
@@ -379,6 +393,31 @@ class _ShiftAttendanceScreenState extends State<ShiftAttendanceScreen> {
                   '${s['shiftDate'] ?? ''}',
                   style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                 ),
+                if (s['hasSelfie'] == true) ...[
+                  const SizedBox(width: 8),
+                  const Icon(Icons.camera_front_rounded, size: 14, color: Colors.teal),
+                ],
+                if (s['geofenceDistanceM'] != null) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    '${s['geofenceDistanceM']}m',
+                    style: const TextStyle(fontSize: 10.5, color: Colors.teal, fontWeight: FontWeight.w600),
+                  ),
+                ],
+                if (s['isHoliday'] == true) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: Colors.purple.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      'Holiday: ${s['holidayTitle'] ?? ''}',
+                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Colors.purple),
+                    ),
+                  ),
+                ],
                 const Spacer(),
                 Text(
                   'Duration: ${_formatDuration(durMins)}',
@@ -386,6 +425,35 @@ class _ShiftAttendanceScreenState extends State<ShiftAttendanceScreen> {
                 ),
               ],
             ),
+            if ((s['correctionReason'] ?? '').toString().isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                decoration: BoxDecoration(
+                  color: Colors.indigo.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  'Corrected by ${s['correctedBy'] ?? 'Supervisor'}: ${s['correctionReason']}',
+                  style: const TextStyle(fontSize: 11, color: Colors.indigo, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+            if (tracker.currentHrmsRole != 'employee') ...[
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.edit_calendar_rounded, size: 15),
+                  label: const Text('Correct Attendance', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  ),
+                  onPressed: () => _showCorrectionDialog(s),
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             Row(
               children: [
@@ -458,5 +526,191 @@ class _ShiftAttendanceScreenState extends State<ShiftAttendanceScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _showHolidaysSheet() async {
+    List<Map<String, dynamic>> holidays = await ApiService.fetchHolidays();
+    if (!mounted) return;
+    final dateCtrl = TextEditingController(text: _fmtDate(DateTime.now()));
+    final titleCtrl = TextEditingController();
+    final canEdit = tracker.currentHrmsRole != 'employee' && tracker.currentHrmsRole != 'supervisor';
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Holiday Calendar', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 10),
+              if (canEdit) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: TextField(
+                        controller: dateCtrl,
+                        decoration: const InputDecoration(labelText: 'Date (YYYY-MM-DD)', isDense: true),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 3,
+                      child: TextField(
+                        controller: titleCtrl,
+                        decoration: const InputDecoration(labelText: 'Holiday Title', isDense: true),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ElevatedButton(
+                      onPressed: () async {
+                        if (dateCtrl.text.trim().isEmpty || titleCtrl.text.trim().isEmpty) return;
+                        final ok = await ApiService.saveHoliday(
+                          holidayDate: dateCtrl.text.trim(),
+                          title: titleCtrl.text.trim(),
+                        );
+                        if (ok) {
+                          titleCtrl.clear();
+                          holidays = await ApiService.fetchHolidays();
+                          if (ctx.mounted) setSheetState(() {});
+                          _loadShifts();
+                        }
+                      },
+                      child: const Text('Add'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (holidays.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Text('No holidays configured yet.', textAlign: TextAlign.center),
+                )
+              else
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 260),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: holidays.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (_, i) {
+                      final h = holidays[i];
+                      return ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.celebration_rounded, color: Colors.purple, size: 18),
+                        title: Text(h['title']?.toString() ?? ''),
+                        subtitle: Text('${h['holidayDate'] ?? ''} • ${h['stateName'] ?? 'ALL'}'),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showCorrectionDialog(Map<String, dynamic> s) async {
+    String newStatus = 'PRESENT';
+    final inCtrl = TextEditingController(text: (s['checkInPretty'] ?? '').toString());
+    final outCtrl = TextEditingController(text: (s['checkOutPretty'] ?? '').toString());
+    final reasonCtrl = TextEditingController();
+    String? err;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dCtx) => StatefulBuilder(
+        builder: (dCtx, setDlgState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          title: const Text('Manual Attendance Correction', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '${s['employeeName'] ?? ''} • ${s['shiftDate'] ?? ''}',
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: newStatus,
+                  decoration: const InputDecoration(labelText: 'Corrected Status', isDense: true),
+                  items: const [
+                    DropdownMenuItem(value: 'PRESENT', child: Text('PRESENT')),
+                    DropdownMenuItem(value: 'HALF_DAY', child: Text('HALF_DAY')),
+                    DropdownMenuItem(value: 'ABSENT', child: Text('ABSENT')),
+                    DropdownMenuItem(value: 'COMPLETED', child: Text('COMPLETED')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setDlgState(() => newStatus = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: inCtrl,
+                  decoration: const InputDecoration(labelText: 'Shift In (optional)', isDense: true),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: outCtrl,
+                  decoration: const InputDecoration(labelText: 'Shift Out (optional)', isDense: true),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: reasonCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(labelText: 'Reason (Mandatory) *', isDense: true),
+                ),
+                if (err != null) ...[
+                  const SizedBox(height: 8),
+                  Text(err!, style: const TextStyle(color: AppColors.error, fontSize: 12)),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dCtx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () async {
+                if (reasonCtrl.text.trim().isEmpty) {
+                  setDlgState(() => err = 'Reason is required for audit trail.');
+                  return;
+                }
+                final res = await ApiService.correctAttendance(
+                  shiftDate: (s['shiftDate'] ?? '').toString(),
+                  employeeId: (s['employeeId'] ?? '').toString(),
+                  employeeName: (s['employeeName'] ?? '').toString(),
+                  stationId: (s['stationId'] ?? '').toString(),
+                  originalStatus: (s['status'] ?? '').toString(),
+                  newStatus: newStatus,
+                  correctedCheckIn: inCtrl.text.trim(),
+                  correctedCheckOut: outCtrl.text.trim(),
+                  reason: reasonCtrl.text.trim(),
+                  correctedById: tracker.activeEmployeeId.isNotEmpty ? tracker.activeEmployeeId : 'ADMIN-01',
+                  correctedByName: tracker.activeEmployeeName.isNotEmpty ? tracker.activeEmployeeName : 'Supervisor',
+                );
+                if (res['success'] == true) {
+                  if (dCtx.mounted) Navigator.pop(dCtx, true);
+                } else {
+                  setDlgState(() => err = (res['error'] ?? 'Failed to save correction').toString());
+                }
+              },
+              child: const Text('Save Correction'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved == true && mounted) {
+      _loadShifts();
+    }
   }
 }
